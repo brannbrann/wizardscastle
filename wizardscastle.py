@@ -111,6 +111,7 @@ class WizardsCastle(object):
             return command
 
     def play(self, test_arg=None):
+        # main gameplay loop
         # Set up constants
         # 8*8*8 = 512 (levels 0..7, each 8x8)
         mapsize = 512
@@ -143,12 +144,21 @@ class WizardsCastle(object):
         # Commands for main loop
         cmds = ['N','S','E','W','U','D','DR','I','M','F','L','O','G','T','Q', 'H', 'RV', 'RH']
         # Main loop
-        while not player['OrbOfZot'] and not player['RuneStaff']:
+        while player.get('hp', 1) > 0:
+            # Win if player returns to the entrance with both items
+            if player.get('OrbOfZot') and player.get('RuneStaff') and playerpos == [0, 0, 4]:
+                print('YOU HAVE RETURNED TO THE ENTRANCE WITH THE ORB AND RUNESTAFF!')
+                print('YOU WIN!')
+                self.print_spoils(player, won=True)
+                return
             turn += 1
             try:
                 command = self.test_input('ENTER YOUR COMMAND (N/S/E/W/U/D/DR/I/M/F/L/O/G/T/Q)? ', cmds, test_arg)
                 if command == 'H':
                     self.displayhelp(player, test_arg=test_arg)
+                if command == 'Q':
+                    self.print_spoils(player, won=False, quitter=True)
+                    return
                 # Inventory
                 if command == 'I':
                     self.displaystatus(player)
@@ -446,6 +456,7 @@ class WizardsCastle(object):
                             print(f'You take {taken} damage.')
                             if player.get('hp', 0) <= 0:
                                 print('You are killed by the explosion!')
+                                self.print_spoils(player, won=False)
                                 return 'dead'
                             return 'exploded'
                         # Gas: small damage and stagger to a random adjacent room
@@ -629,9 +640,14 @@ class WizardsCastle(object):
                     survived = self.combat(player, mon, room, test_arg=test_arg)
                     if not survived:
                         print('Game over.')
+                        self.print_spoils(player, won=False)
                         return
                     # after combat, continue game loop
                     continue
+
+        # End of main loop: player died without an early return
+        if player.get('hp', 0) <= 0:
+            self.print_spoils(player, won=False)
 
     def displaymap(self, castlemap, playerpos, player=None):
         # Backwards-compatible wrapper: display the level map containing playerpos
@@ -877,7 +893,8 @@ class WizardsCastle(object):
         if getattr(dest_room, 'stairdown', False):
             blocked_by.append('stairs')
         if getattr(dest_room, 'exit', False):
-            blocked_by.append('the exit')
+            if not (player.get('OrbOfZot') and player.get('RuneStaff') and (nl, nx, ny) == (0, 0, 4)):
+                blocked_by.append('the exit')
         if getattr(dest_room, 'monster', ''):
             blocked_by.append('a monster')
         if getattr(dest_room, 'treasure', ''):
@@ -1268,12 +1285,21 @@ class WizardsCastle(object):
         # finalize HP based on strength
         playerone['max_hp'] = 8 + max(0, playerone['str'] - 10)
         playerone['hp'] = playerone['max_hp']
+        # Mana system: initial mana equals intelligence
+        playerone['max_mana'] = playerone.get('int', 10)
+        playerone['mana'] = playerone['max_mana']
 
         return playerone
 
+    def adjust_mana_for_int(self, player):
+        """Adjust player's mana pool to match current intelligence."""
+        new_max = max(0, player.get('int', 10))
+        player['max_mana'] = new_max
+        player['mana'] = min(player.get('mana', new_max), new_max)
+
     def displaystatus(self, player):
         print(f"STRENGTH = {player['str']} INTELLIGENCE = {player['int']} DEXTERITY = {player['dex']}")
-        print(f"HP = {player.get('hp',0)}/{player.get('max_hp',0)}  FLARES = {player['flares']}  GOLD = {player['gold']}")
+        print(f"HP = {player.get('hp',0)}/{player.get('max_hp',0)}  MANA = {player.get('mana',0)}/{player.get('max_mana',0)}  FLARES = {player['flares']}  GOLD = {player['gold']}")
         print(f"WEAPON = {player['weapon']}  ARMOR = {player.get('armor','NO ARMOR')}")
         print(f"Treasures: {player['Treasures']}")
         if player.get('blind'):
@@ -1288,6 +1314,40 @@ class WizardsCastle(object):
             for k,v in te.items():
                 parts.append(f"{names.get(k,k)}:{v} moves")
             print('Timed effects: ' + ', '.join(parts))
+
+    def print_spoils(self, player, won=False, quitter=False):
+        print('\nYOUR ADVENTURE IS OVER.')
+        if won:
+            print('AN INCREDIBLY GLORIOUS VICTORY!!')
+            print('YOU HAVE ESCAPED! HERE ARE YOUR SPOILS:')
+        elif quitter:
+            print('WHEN YOU LEFT THE CASTLE, YOU HAD :')
+            print("YOUR MISERABLE LIFE!")
+            print('HERE ARE THE THINGS YOU END UP WITH:')
+        else:
+            defeat_msgs = [
+                'A LESS THAN AWE-INSPIRING DEFEAT.',
+                f'A NOBLE EFFORT, OH FORMERLY LIVING {player.get("race", "ADVENTURER")}'
+            ]
+            print(random.choice(defeat_msgs))
+            print('HERE ARE THE THINGS YOU END UP WITH:')
+        print(f'Gold: {player.get("gold", 0)}')
+        if player.get('Treasures'):
+            print('Treasures: ' + ', '.join(player.get('Treasures', [])))
+        if player.get('food'):
+            print('Food: ' + ', '.join(player.get('food', [])))
+        potion_list = [f"{k}:{v}" for k,v in player.get('potions', {}).items() if v > 0]
+        if potion_list:
+            print('Potions: ' + ', '.join(potion_list))
+        if player.get('RuneStaff'):
+            print('Runestaff: OBTAINED')
+        if player.get('OrbOfZot'):
+            print('OrbOfZot: OBTAINED')
+        if player.get('flares', 0) > 0:
+            print(f'Flares: {player.get("flares", 0)}')
+        if player.get('haslamp'):
+            print('AND A LAMP.')
+        print('')
         # show food and potions
         food = player.get('food', [])
         if food:
@@ -1487,10 +1547,14 @@ class WizardsCastle(object):
         # temporary buffs applied during combat
         player.setdefault('temp_buffs', {})
 
+        # Track temporary monster status (entangled duration etc.)
+        monster_status = {'entangled': 0}
         while m_hp > 0 and player['hp'] > 0:
+            # Combat status line
+            print(f'HP {player.get("hp",0)}/{player.get("max_hp",0)}  MANA {player.get("mana",0)}/{player.get("max_mana",0)}  ENEMY HP {m_hp}')
             # Player choice
             try:
-                choice = self.test_input('F)ight, R)un, or U)se item? ', ['F','R','U'], test_arg)
+                choice = self.test_input('F)ight, R)un, U)se item, or S)pell? ', ['F','R','U','S'], test_arg)
                 if choice:
                     choice = choice.strip().upper()
                 else:
@@ -1509,24 +1573,101 @@ class WizardsCastle(object):
                 used = self.use_consumable(player, in_combat=True, test_arg=test_arg)
                 if used:
                     # continue to monster turn
-                    pass
+                    skip_attack = True
                 else:
                     print('You fumble and lose your chance to act.')
                     # allow monster to attack below
-                    pass
+                    skip_attack = True
+            else:
+                skip_attack = False
+
+            # Spells
+            if choice == 'S':
+                # Spell selection
+                spells = {'W':'WEB', 'F':'FIREBALL', 'D':'DEATHSPELL'}
+                try:
+                    sc = self.test_input('Choose spell W)eb (1 mana), F)ireball (3 mana), D)eathspell (15 mana): ', ['W','F','D'], test_arg)
+                except Exception:
+                    sc = None
+                if not sc:
+                    print('You fail to cast anything.')
+                    skip_attack = True
+                else:
+                    sc = sc.strip().upper()
+                    # Ensure mana exists
+                    player.setdefault('mana', player.get('int', 10))
+                    if sc == 'W':
+                        cost = 1
+                        if player['mana'] < cost:
+                            print('Not enough mana for Web.')
+                            skip_attack = True
+                        else:
+                            player['mana'] -= cost
+                            monster_status['entangled'] = 3
+                            print('You cast Web! The enemy is entangled for up to 3 turns.')
+                            skip_attack = True
+                    elif sc == 'F':
+                        cost = 3
+                        if player['mana'] < cost:
+                            print('Not enough mana for Fireball.')
+                            skip_attack = True
+                        else:
+                            player['mana'] -= cost
+                            # 2d6 base
+                            base = random.randint(1,6) + random.randint(1,6)
+                            extra_d6 = max(0, player.get('int',10) - 15)
+                            extra = sum(random.randint(1,6) for _ in range(extra_d6)) if extra_d6 > 0 else 0
+                            dmg = base + extra
+                            m_hp -= dmg
+                            print(f'You hurl a Fireball for {dmg} damage! (monster hp {max(0,m_hp)})')
+                            # 25% chance of harming the player (saving throw 50% to avoid)
+                            if random.random() < 0.25:
+                                if random.random() < 0.5:
+                                    print('You narrowly avoid the blast.')
+                                else:
+                                    pdmg = max(1, dmg // 2)
+                                    player['hp'] -= pdmg
+                                    print(f'The Fireball backlashes and hits you for {pdmg} damage!')
+                            skip_attack = True
+                    elif sc == 'D':
+                        cost = 15
+                        if player['mana'] < cost:
+                            print('Not enough mana for Deathspell.')
+                            skip_attack = True
+                        else:
+                            player['mana'] -= cost
+                            # compute backfire chance
+                            pi = player.get('int', 10)
+                            if pi >= 15:
+                                chance = 0.20 - 0.05 * (pi - 15)
+                            else:
+                                chance = 0.20 + 0.10 * (15 - pi)
+                            chance = max(0.0, min(1.0, chance))
+                            if random.random() < chance:
+                                print('THE DEATHSPELL MISFIRES AND CONSUMES YOU!')
+                                player['hp'] = 0
+                                return False
+                            else:
+                                print('You utter the Deathspell... the enemy collapses!')
+                                m_hp = 0
+                            skip_attack = True
 
             # Player attacks (strength and temporary buff affect damage)
-            str_buff = player.get('temp_buffs', {}).get('str', 0)
-            dex_buff = player.get('temp_buffs', {}).get('dex', 0)
-            attack_base = max(1, player.get('weapondamage', 1))
-            if player.get('bookstuck', False):
-                print('Your weapon is stuck; you fight with your fists!')
-                attack_base = 1
-            player_attack = random.randint(1, attack_base) + max(0, (player.get('str', 10) + str_buff - 10)//2) + (dex_buff//2)
-            if player.get('blind', False):
-                print('You swing blindly! Your attack is clumsy.')
-                player_attack = max(1, player_attack - 2)
-            m_hp -= player_attack
+            if skip_attack:
+                # skip physical attack this round
+                pass
+            else:
+                str_buff = player.get('temp_buffs', {}).get('str', 0)
+                dex_buff = player.get('temp_buffs', {}).get('dex', 0)
+                attack_base = max(1, player.get('weapondamage', 1))
+                if player.get('bookstuck', False):
+                    print('Your weapon is stuck; you fight with your fists!')
+                    attack_base = 1
+                player_attack = random.randint(1, attack_base) + max(0, (player.get('str', 10) + str_buff - 10)//2) + (dex_buff//2)
+                if player.get('blind', False):
+                    print('You swing blindly! Your attack is clumsy.')
+                    player_attack = max(1, player_attack - 2)
+                m_hp -= player_attack
             print(f'You hit the {monster_name} for {player_attack} damage (monster hp {max(0,m_hp)}).')
 
             if m_hp <= 0:
@@ -1548,6 +1689,17 @@ class WizardsCastle(object):
                 return True
 
             # Monster attacks
+            # If entangled by Web, possibly skip attack or save
+            if monster_status.get('entangled', 0) > 0:
+                # 50% chance to break free each monster turn
+                if random.random() < 0.5:
+                    print(f'The {monster_name} struggles free of the web!')
+                    monster_status['entangled'] = 0
+                    # continue to attack normally
+                else:
+                    monster_status['entangled'] = max(0, monster_status.get('entangled', 0) - 1)
+                    print(f'The {monster_name} is entangled and cannot attack this turn!')
+                    continue
             # monster damage can vary; include random roll
             raw = random.randint(1, stats['dmg']) + random.randint(0,2)
             # armor reduction
@@ -1655,6 +1807,10 @@ class WizardsCastle(object):
                     else:
                         player['int'] += 1
                         print('You feel permanently smarter (+1 INT).')
+                        try:
+                            self.adjust_mana_for_int(player)
+                        except Exception:
+                            pass
                 elif p == 'dexterity':
                     if in_combat:
                         player.setdefault('temp_buffs', {})
@@ -1700,6 +1856,10 @@ class WizardsCastle(object):
                 player['int'] -= delta
                 player.get('timed_effects', {}).pop('int', None)
                 print('Your Green Gem glows and cures your stupidity!')
+                try:
+                    self.adjust_mana_for_int(player)
+                except Exception:
+                    pass
         if treasure == 'RUBY RED':
             if player.get('temp_mods', {}).get('dex', 0) < 0:
                 delta = player['temp_mods'].pop('dex')
@@ -1721,6 +1881,17 @@ class WizardsCastle(object):
                     player[stat] -= delta
                 player['timed_effects'].pop(stat, None)
                 print(f'Your {names.get(stat,stat)} returns to normal.')
+                # If intelligence changed, adjust mana pool
+                if stat == 'int':
+                    try:
+                        self.adjust_mana_for_int(player)
+                    except Exception:
+                        pass
+        # Regenerate mana by 1 on each movement round
+        try:
+            player['mana'] = min(player.get('max_mana', player.get('int', 10)), player.get('mana', 0) + 1)
+        except Exception:
+            pass
 
     def drink_from_pool(self, player, room, test_arg=None):
         """Handle drinking from a magic pool: apply +/-1 to stats for 10 movement rounds."""
@@ -1762,6 +1933,12 @@ class WizardsCastle(object):
             player.setdefault('temp_mods', {})[stat] = delta
             player[stat] = player.get(stat, 0) + delta
             player.setdefault('timed_effects', {})[stat] = 10
+            # If intelligence changed, adjust mana pool (temporary)
+            if stat == 'int':
+                try:
+                    self.adjust_mana_for_int(player)
+                except Exception:
+                    pass
             return
 
         # If pool changes race
@@ -1783,6 +1960,10 @@ class WizardsCastle(object):
             player['hp'] = min(player.get('hp', new_max), new_max)
             player['race'] = newrace
             print('A terrible tide surges through your bones — you have become a ' + newrace + '!')
+            try:
+                self.adjust_mana_for_int(player)
+            except Exception:
+                pass
             return
 
         # If pool flips sex
