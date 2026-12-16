@@ -43,6 +43,124 @@ ARMOR_REDUCTION = {
     'LEATHER': 1,
     'NO ARMOR': 0,
 }
+# Armor durability, as in the original: armor starts with 7 points of health
+# per point of protection, and loses health equal to the damage it soaks up.
+ARMOR_DURABILITY = 7
+
+# Chance that any teleport goes horribly wrong and kills the player.
+TELEPORT_DEATH_CHANCE = 0.05
+
+
+# ---- Dice ----
+ADVANTAGE, NORMAL, DISADVANTAGE = 1, 0, -1
+
+def roll_d20(mode=NORMAL):
+    """Roll a d20. With advantage roll two and keep the higher, with disadvantage the lower."""
+    a, b = random.randint(1, 20), random.randint(1, 20)
+    if mode == ADVANTAGE:
+        return max(a, b)
+    if mode == DISADVANTAGE:
+        return min(a, b)
+    return a
+
+def ability_mod(score):
+    """D&D-style ability modifier: 10-11 is +0, 12-13 is +1, 8-9 is -1, and so on."""
+    return (score - 10) // 2
+
+
+# Bonus every adventurer adds to weapon attack rolls (like 5e proficiency at low level)
+PROFICIENCY = 2
+
+
+# ---- Shops ----
+# Damage die for each weapon (attack rolls 1..this)
+WEAPON_DAMAGE = {'HANDS': 1, 'DAGGER': 2, 'MACE': 3, 'SWORD': 4}
+# The outfitter at the castle gate, where you spend your starting 60 gold
+START_PRICES = {
+    'ARMOR': {'LEATHER': 10, 'CHAINMAIL': 20, 'PLATE': 30},
+    'WEAPON': {'DAGGER': 10, 'MACE': 20, 'SWORD': 30},
+    'LAMP': 20,
+    'FLARE': 1,
+}
+# Vendors inside the castle know you're desperate, and price accordingly
+VENDOR_PRICES = {
+    'ARMOR': {'LEATHER': 100, 'CHAINMAIL': 250, 'PLATE': 500},
+    'WEAPON': {'DAGGER': 50, 'MACE': 150, 'SWORD': 400},
+    'LAMP': 100,
+    'FLARE': 5,
+    'POTION': 200,
+}
+
+
+# Treasures, from least to most valuable. A vendor offers a random 1..(rank x step) gold for
+# one, as in the original (which used 1500 per rank; prices here are 1/4 of the original's).
+TREASURES = ['RUBY RED', 'NORN STONE', 'PALE PEARL', 'OPAL EYE', 'GREEN GEM', 'BLUE FLAME', 'PALANTIR',
+             'SILMARIL']
+TREASURE_PRICE_STEP = 375
+
+
+# ---- Monsters ----
+@dataclass(frozen=True)
+class MonsterType:
+    tier: int                 # danger, 1 (kobold) to 8 (dragon); decides how deep it lives. 0 = never placed at random
+    hp: int
+    dmg: int                  # damage die for each attack (1..dmg, plus 0..2)
+    to_hit: int               # bonus added to the monster's d20 attack roll
+    ac: int                   # armor class: your d20 attack roll must reach this to hit it
+    dex: int                  # used for initiative, stopping you running away, and dodging spells
+    gold: int                 # loot when killed
+    attacks: int = 1          # attacks per turn
+    strength: int = 10        # saving throw to break free of a Web
+    constitution: int = 10    # saving throw against the Deathspell
+    traits: frozenset = frozenset()
+    breath: tuple | None = None   # (number of d6, save DC): fire breath, used 1 turn in 3
+    intro: str = ''           # flavor line when the fight starts
+
+# Traits:
+#   quick       - advantage on initiative
+#   slow        - disadvantage on initiative
+#   pursuer     - you roll with disadvantage when you try to run
+#   relentless  - the first blow that would kill it leaves it at 1 HP instead (Deathspell excepted)
+#   regenerates - heals 3 HP at the start of each of its turns, unless burned by a Fireball last round
+#   charge      - if it wins initiative, its opening attack does an extra 1d6
+#   stone skin  - weapon blows do 2 less damage (spells are unaffected)
+#   fire resistant - Fireball does half damage
+#   fire aura   - hitting it with a weapon burns you for 1d4 (armor doesn't help)
+#   magic resistant - advantage on saving throws against your spells
+#   potion swig - once per fight, when below half HP, spends its turn drinking a 2d6 healing potion
+MONSTERS = {
+    'KOBOLD':   MonsterType(tier=1, hp=6,  dmg=2, to_hit=1, ac=12, dex=10, strength=7, constitution=9, gold=5,
+                            intro='A scrawny kobold squeaks a challenge and waves a rusty knife.'),
+    'ORC':      MonsterType(tier=2, hp=8,  dmg=3, to_hit=3, ac=13, dex=10, strength=16, constitution=16, gold=10, traits=frozenset({'relentless'}),
+                            intro='The orc bares its tusks. It looks too stubborn to die.'),
+    'WOLF':     MonsterType(tier=2, hp=6,  dmg=3, to_hit=3, ac=13, dex=15, strength=12, constitution=12, gold=8, traits=frozenset({'quick', 'pursuer'}),
+                            intro='A gaunt wolf circles you, low and fast. There will be no outrunning it.'),
+    'GOBLIN':   MonsterType(tier=1, hp=6,  dmg=2, to_hit=2, ac=14, dex=14, strength=8, constitution=10, gold=6, traits=frozenset({'quick'}),
+                            intro='A goblin darts out of the shadows, quicker than you expected.'),
+    'OGRE':     MonsterType(tier=3, hp=12, dmg=5, to_hit=3, ac=11, dex=8, strength=19, constitution=16,  gold=25, traits=frozenset({'slow'}),
+                            intro='An ogre lumbers toward you, dragging a club the size of a man.'),
+    'TROLL':    MonsterType(tier=5, hp=14, dmg=5, to_hit=4, ac=13, dex=11, strength=18, constitution=20, gold=30, traits=frozenset({'regenerates'}),
+                            intro='A troll lurches forward. Old wounds on its hide are still closing.'),
+    'BEAR':     MonsterType(tier=3, hp=12, dmg=3, to_hit=4, ac=11, dex=10, strength=19, constitution=16, gold=20, attacks=2,
+                            intro='A cave bear rears up on its hind legs, claws spread wide.'),
+    'MINOTAUR': MonsterType(tier=4, hp=12, dmg=4, to_hit=5, ac=14, dex=11, strength=18, constitution=16, gold=40, traits=frozenset({'charge'}),
+                            intro='A minotaur paws the floor and lowers its horns.'),
+    'GARGOYLE': MonsterType(tier=5, hp=16, dmg=5, to_hit=5, ac=16, dex=11, strength=15, constitution=16, gold=80, traits=frozenset({'stone skin'}),
+                            intro='What you took for a statue unfolds its stone wings.'),
+    'CHIMERA':  MonsterType(tier=6, hp=18, dmg=4, to_hit=5, ac=14, dex=12, strength=19, constitution=19, gold=120, attacks=2, breath=(2, 12),
+                            intro='A chimera snarls from three heads at once. One of them is smoking.'),
+    'BALROG':   MonsterType(tier=7, hp=22, dmg=7, to_hit=7, ac=17, dex=12, strength=20, constitution=20, gold=300,
+                            traits=frozenset({'fire resistant', 'fire aura', 'magic resistant'}),
+                            intro='Shadow and flame fill the room. A balrog cracks its fiery whip.'),
+    'DRAGON':   MonsterType(tier=8, hp=28, dmg=8, to_hit=7, ac=18, dex=10, strength=21, constitution=19, gold=500, traits=frozenset({'fire resistant'}),
+                            breath=(3, 14),
+                            intro='A dragon uncoils from its hoard. The air shimmers with heat.'),
+    # Vendors only fight if you attack one (after which they all hold a grudge)
+    'VENDOR':   MonsterType(tier=0, hp=15, dmg=6, to_hit=4, ac=15, dex=12, strength=13, constitution=14, gold=250, traits=frozenset({'potion swig'}),
+                            intro='The vendor sighs, pulls a sword from behind his wares, and settles into a '
+                                  'stance that says he was an adventurer once too.'),
+}
+DEFAULT_MONSTER = MonsterType(tier=0, hp=8, dmg=3, to_hit=2, ac=12, dex=10, gold=10)
 
 @dataclass
 class Room:
@@ -62,9 +180,72 @@ class Room:
     RuneStaff: bool = False
     misc: str = ''
     food: str = ''
+    pool: tuple | None = None  # (stat, delta) for a POOL room, else None
+    stock: dict | None = None  # a vendor's potions for sale, created on your first visit
+    curse: str = ''  # an invisible curse that latches onto whoever enters (see CURSE_WARDS)
+
+
+# ---- Castle layout ----
+LEVELS = 8          # floors, numbered 0 (top, with the entrance) to 7
+SIZE = 8            # each floor is SIZE x SIZE rooms
+STAIRS_PER_LEVEL = 2  # pairs of stairs linking each floor to the one below (as in the original)
+
+# What each floor holds: (min, max) of each, rolled separately for every floor.
+# The original had 12 monsters, 3 vendors and 3 of every item on every floor; this is sparser,
+# because one 5e-style fight can cost you half your hit points.
+LEVEL_CONTENTS = {
+    'monsters':    (2, 4),   # plus 1 more for every 3 floors down
+    'vendors':     (1, 2),
+    'gold':        (2, 3),   # loose piles, bigger the deeper you go
+    'CHEST':       (1, 2),
+    'POOL':        (1, 2),
+    'FLARES':      (1, 2),
+    'BOOK':        (1, 2),
+    'WARP':        (1, 1),
+    'CRYSTAL ORB': (0, 1),
+    'sinkholes':   (1, 2),   # none on the bottom floor
+}
+# A floor draws its monsters from tiers (floor - 1) to (floor + 2): kobolds near the top, dragons deep down.
+MONSTER_TIER_BELOW = 1
+MONSTER_TIER_ABOVE = 2
+# Each of these sits on a chest of gold with a treasure in it, on one of the deeper floors
+HOARD_GUARDIANS = ['GARGOYLE', 'CHIMERA', 'BALROG', 'DRAGON']
+# Map letters for room items (the rest of the map key lives in display())
+MISC_GLYPHS = {'POOL': 'P', 'CHEST': 'C', 'FLARES': 'F', 'WARP': 'W', 'CRYSTAL ORB': 'O',
+               'BOOK': 'B', 'LAMP': 'L', 'SOAP': 'X'}
+FOOD = ['SANDWICH', 'STEW', 'SOUP', 'BURGER', 'ROAST', 'FILET', 'TACO', 'PIE']
+# Hidden effect of each magic pool: a stat +/-1 for a while, a new race, or a sex change
+POOL_TYPES = [
+    ('str', 1), ('str', -1), ('int', 1), ('int', -1), ('dex', 1), ('dex', -1),
+    ('race', 'ELF'), ('race', 'DWARF'), ('race', 'HOBBIT'), ('race', 'HUMAN'),
+    ('sex', 'FLIP'),
+]
+
+
+# ---- Recovery and curses ----
+HP_REGEN_MOVES = 5          # you recover 1 HP every this many moves (twice as long while lethargic)
+REST_TURNS = 5              # R)EST passes this many moves of time...
+REST_WANDERER_CHANCE = 1/6  # ...and may draw a wandering monster to you
+
+# The original's three curses, each hidden in an ordinary-looking room. Once one latches on it stays
+# for good, but it does nothing while you carry its ward treasure, or the Runestaff or Orb of Zot.
+#   LETHARGY      - you roll initiative with disadvantage, and heal half as fast
+#   LEECH         - you lose 1-5 gold pieces every move
+#   FORGETFULNESS - every move, a room you've explored on this floor fades from your map
+CURSE_WARDS = {'LETHARGY': 'RUBY RED', 'LEECH': 'PALE PEARL', 'FORGETFULNESS': 'GREEN GEM'}
+CURSE_MESSAGES = {
+    'LETHARGY': 'A HEAVY WEARINESS SETTLES INTO YOUR BONES. YOU HAVE BEEN CURSED WITH LETHARGY!',
+    'LEECH': 'SOMETHING COLD BRUSHES AGAINST YOUR PURSE. YOU HAVE BEEN CURSED BY THE LEECH!',
+    'FORGETFULNESS': 'YOUR THOUGHTS GO FOGGY. YOU HAVE BEEN CURSED WITH FORGETFULNESS!',
+}
 
 
 class WizardsCastle(object):
+    def dprint(self, *args):
+        """Print only in --debug mode (the map's secrets must not leak to the player)."""
+        if self.debug:
+            print('DEBUG:', *args)
+
     def isoccupied(self, castlemap, level, x, y):
         room = castlemap[level][x][y]
         return any([
@@ -76,19 +257,151 @@ class WizardsCastle(object):
             room.treasure != '',
             room.misc != '',
             room.food != '',
+            room.gold > 0,
+            room.curse != '',
             room.OrbOfZot,
             room.RuneStaff
         ])
 
+    def empty_room_on(self, castlemap, level):
+        """A random unoccupied room on one floor, as (level, x, y)."""
+        empties = [(level, x, y) for x in range(SIZE) for y in range(SIZE)
+                   if not self.isoccupied(castlemap, level, x, y)]
+        if not empties:
+            raise RuntimeError(f'floor {level} is full; LEVEL_CONTENTS asks for too much')
+        return random.choice(empties)
+
     def get_random_empty_room(self, castlemap, llevel=0):
-        while True:
-            # levels are 0..7, unless overridden
-            level = random.randint(llevel, 7)
-            x = random.randint(0, 7)
-            y = random.randint(0, 7)
-            if not self.isoccupied(castlemap, level, x, y):
-                return level, x, y
-            
+        """A random unoccupied room on any floor from llevel down, as (level, x, y)."""
+        levels = [L for L in range(llevel, LEVELS)
+                  if any(not self.isoccupied(castlemap, L, x, y) for x in range(SIZE) for y in range(SIZE))]
+        return self.empty_room_on(castlemap, random.choice(levels))
+
+    def pick_monster(self, level):
+        """A random monster suited to this floor's depth."""
+        low, high = level - MONSTER_TIER_BELOW, level + MONSTER_TIER_ABOVE
+        choices = [name for name, m in MONSTERS.items() if m.tier and low <= m.tier <= high]
+        return random.choice(choices)
+
+    def build_castle(self):
+        """Create and fill the whole castle."""
+        castlemap = self.initmap()
+        self.populatemap(castlemap)
+        return castlemap
+
+    def initmap(self):
+        """An empty castle with its entrance and stairs: castlemap[level][x][y], levels 0..LEVELS-1."""
+        print("ZOT'S CREATING THE CASTLE...")
+        castlemap = [[[Room() for _ in range(SIZE)] for _ in range(SIZE)] for _ in range(LEVELS)]
+        x, y = self.ENTRANCE[1:]
+        castlemap[0][x][y].exit = True
+
+        # STAIRS_PER_LEVEL stairways down from each floor, arriving at the same (x, y) on the floor below.
+        # Both ends must be empty rooms, so no room ever holds two staircases.
+        for level in range(LEVELS - 1):
+            for _ in range(STAIRS_PER_LEVEL):
+                while True:
+                    _, x, y = self.empty_room_on(castlemap, level)
+                    if not self.isoccupied(castlemap, level + 1, x, y):
+                        break
+                castlemap[level][x][y].stairdown = (level + 1, x, y)
+                castlemap[level + 1][x][y].stairup = (level, x, y)
+                self.dprint(f'stairs {level} <-> {level + 1} at ({x},{y})')
+        return castlemap
+
+    def populatemap(self, castlemap):
+        """Fill the castle: the two great artifacts, hoards, then each floor's monsters and items."""
+        def place(level=None, deepest_first=0):
+            L, x, y = (self.empty_room_on(castlemap, level) if level is not None
+                       else self.get_random_empty_room(castlemap, deepest_first))
+            return L, castlemap[L][x][y], x, y
+
+        # The Orb of Zot, disguised as a warp
+        L, room, *_ = place()
+        room.OrbOfZot = True
+        self.dprint(f'Orb of Zot on floor {L}')
+
+        # The Runestaff, carried by a monster suited to its floor
+        L, room, *_ = place()
+        room.RuneStaff = True
+        room.monster = self.pick_monster(L)
+        self.dprint(f'Runestaff on floor {L}, guarded by a {room.monster}')
+
+        # Hoards: each guardian sits on a chest of gold and a treasure, as deep as its tier demands
+        treasures = list(TREASURES)
+        random.shuffle(treasures)
+        for name in HOARD_GUARDIANS:
+            L, room, *_ = place(deepest_first=min(LEVELS - 1, max(4, MONSTERS[name].tier - 2)))
+            room.monster = name
+            room.misc = 'CHEST'
+            room.gold = random.randint(300, 1000)
+            room.treasure = treasures.pop()
+            self.dprint(f'{name} hoard on floor {L} with the {room.treasure}')
+
+        # Each floor's own contents
+        for level in range(LEVELS):
+            def count(what):
+                lo, hi = LEVEL_CONTENTS[what]
+                return random.randint(lo, hi)
+
+            for _ in range(count('monsters') + level // 3):
+                _, room, *_ = place(level)
+                room.monster = self.pick_monster(level)
+            for _ in range(count('vendors')):
+                _, room, *_ = place(level)
+                room.monster = 'VENDOR'
+            for _ in range(count('gold')):
+                _, room, *_ = place(level)
+                room.gold = random.randint(5, 40 * (level + 1))
+            for item in ('CHEST', 'POOL', 'FLARES', 'BOOK', 'WARP', 'CRYSTAL ORB'):
+                for _ in range(count(item)):
+                    _, room, *_ = place(level)
+                    room.misc = item
+                    if item == 'POOL':
+                        room.pool = random.choice(POOL_TYPES)
+            if level < LEVELS - 1:
+                for _ in range(count('sinkholes')):
+                    # you fall straight down, to the same spot on the floor below
+                    _, room, x, y = place(level)
+                    room.sinkhole = (level + 1, x, y)
+            self.dprint(f'floor {level}: ' + ' '.join(
+                ''.join('#' if self.isoccupied(castlemap, level, x, y) else '.' for y in range(SIZE))
+                for x in range(SIZE)))
+
+        # One-offs anywhere: the rest of the treasures, the food, a lamp, and Zot's television
+        for t in treasures:
+            _, room, *_ = place()
+            room.treasure = t
+        for f in FOOD:
+            _, room, *_ = place()
+            room.food = f
+        for item in ('LAMP', 'SOAP'):
+            _, room, *_ = place()
+            room.misc = item
+        # The three curses, in rooms that look empty
+        for curse in CURSE_WARDS:
+            L, room, *_ = place()
+            room.curse = curse
+            self.dprint(f'curse of {curse} on floor {L}')
+
+        # Stock every chest: gold (more the deeper it is), maybe potions, maybe a lock
+        for L in range(LEVELS):
+            for x in range(SIZE):
+                for y in range(SIZE):
+                    room = castlemap[L][x][y]
+                    if room.misc != 'CHEST':
+                        continue
+                    if not room.gold:
+                        room.gold = random.randint(0, 30 * (L + 1))
+                    room.potions = {}
+                    for _ in range(random.randint(0, 2)):
+                        t = random.choice(['strength', 'intelligence', 'dexterity'])
+                        room.potions[t] = room.potions.get(t, 0) + 1
+                    if random.random() < 0.4:
+                        room.locked = True
+                        room.lock_level = random.randint(1, min(3, 1 + L // 3))
+        return castlemap
+
     def __init__(self, max_speed=False, test_mode=False, debug=False):
         self.second_coefficient = 1.0
         self.test_mode = test_mode
@@ -105,549 +418,533 @@ class WizardsCastle(object):
         if self.test_mode:
             return preset
         else:
-            command = input(prompt)
+            command = input(prompt).strip().upper()
             if cmds is not None and command not in cmds:
                 raise ValueError
             return command
 
+    # Commands accepted at the main prompt
+    MAIN_CMDS = ['N','S','E','W','U','D','DR','I','M','F','L','O','G','T','R','Q','H','RV','RH']
+    MOVE_CMDS = ('N','S','E','W','U','D')
+    # Entrance is at level 0, row 0, col 4 in 0-based indexing
+    ENTRANCE = (0, 0, 4)
+
     def play(self, test_arg=None):
-        # main gameplay loop
-        # Set up constants
-        # 8*8*8 = 512 (levels 0..7, each 8x8)
-        mapsize = 512
-        sinkholes = 4
         races = ['ELF', 'DWARF', 'HUMAN', 'HOBBIT']
         weapons = ['DAGGER', 'MACE', 'SWORD', 'HANDS']
         armors = ['LEATHER', 'CHAINMAIL', 'PLATE', 'NO ARMOR']
-        monsters = ['KOBOLD', 'ORC', 'WOLF', 'GOBLIN', 'OGRE', 'TROLL', 'BEAR', 'MINOTAUR', 'GARGOYLE', 'CHIMERA',
-                    'BALROG', 'DRAGON', 'VENDOR']
-        treasures = ['RUBY RED', 'NORN STONE', 'PALE PEARL', 'OPAL EYE', 'GREEN GEM', 'BLUE FLAME', 'PALANTIR',
-                    'SILMARIL']
-        misc = ['POOL', 'CHEST', 'FLARES', 'WARP', 'CRYSTAL ORB', 'BOOK', 'LAMP', 'SOAP']
-        food = ['SANDWICH', 'STEW', 'SOUP', 'BURGER', 'ROAST', 'FILET', 'TACO', 'PIE']
+        monsters = list(MONSTERS)  # for atmosphere ("YOU SMELL A ... FRYING!")
 
         self.playintro()
-        castlemap = self.initmap(mapsize, sinkholes)
-        self.populatemap(castlemap, monsters, treasures, food, misc)
+        castlemap = self.build_castle()
 
-        # Setup player
         player = self.makeplayer(races, weapons, armors, test_arg=test_arg)
-        # Entrance is at level 0, row 0, col 4 in 0-based indexing
-        playerpos = [0,0,4]
-        turn = 0
+        playerpos = list(self.ENTRANCE)
+        # Kept on the game object so tools (like the test bots) can look at the current game
+        self.castlemap, self.player, self.playerpos = castlemap, player, playerpos
         self.displaystatus(player)
         print(f"OK, {player['race']}, YOU ARE NOW ENTERING THE CASTLE!")
         self.displaymap(castlemap, playerpos, player=player)
-        self.displayroom(castlemap, playerpos, player=player) # shows room player is in
+        self.displayroom(castlemap, playerpos, player=player)
 
-        
-        # Commands for main loop
-        cmds = ['N','S','E','W','U','D','DR','I','M','F','L','O','G','T','Q', 'H', 'RV', 'RH']
-        # Main loop
-        while player.get('hp', 1) > 0:
+        while player['hp'] > 0:
             # Win if player returns to the entrance with both items
-            if player.get('OrbOfZot') and player.get('RuneStaff') and playerpos == [0, 0, 4]:
+            if player.get('OrbOfZot') and player.get('RuneStaff') and tuple(playerpos) == self.ENTRANCE:
                 print('YOU HAVE RETURNED TO THE ENTRANCE WITH THE ORB AND RUNESTAFF!')
                 print('YOU WIN!')
                 self.print_spoils(player, won=True)
                 return
-            turn += 1
             try:
-                command = self.test_input('ENTER YOUR COMMAND (N/S/E/W/U/D/DR/I/M/F/L/O/G/T/Q)? ', cmds, test_arg)
-                if command == 'H':
-                    self.displayhelp(player, test_arg=test_arg)
-                if command == 'Q':
-                    self.print_spoils(player, won=False, quitter=True)
-                    return
-                # Inventory
-                if command == 'I':
-                    self.displaystatus(player)
-                    continue
-                # Drink/use outside combat: prefer pool if present
-                if command == 'DR':
-                    try:
-                        lvl, rx, ry = playerpos
-                    except Exception:
-                        lvl, rx, ry = playerpos[0], playerpos[1], playerpos[2]
-                    try:
-                        room = self.get_room(castlemap, lvl, rx, ry)
-                    except Exception:
-                        room = None
-                    if room and getattr(room, 'misc', '') == 'POOL':
-                        self.drink_from_pool(player, room, test_arg=test_arg)
-                    else:
-                        self.use_consumable(player, in_combat=False, test_arg=test_arg)
-                    continue
-                if command == 'F':
-                    self.use_light_source(castlemap, playerpos, player, test_arg=test_arg, consume_flare=True)
-                    continue
-                if command == 'L':
-                    self.use_light_source(castlemap, playerpos, player, test_arg=test_arg, consume_flare=False)
-                    continue
-                if command == 'G':
-                    # Gaze into a Crystal Orb if present in the room
-                    if not room or getattr(room, 'misc', '') != 'CRYSTAL ORB':
-                        print("** IT'S HARD TO GAZE WITHOUT AN ORB!")
-                        continue
-                    # Possible gaze outcomes
-                    outcomes = ['ITEM','BLOODY','POOL','MONSTER','ORB','SOAP']
-                    choice = random.choice(outcomes)
-                    # Helper to reveal a found room and describe it
-                    def reveal_and_show(coords, note=None):
-                        if not coords:
-                            print('The orb shows nothing of interest.')
-                            return
-                        l,x,y = coords
-                        try:
-                            targ = self.get_room(castlemap, l, x, y)
-                            targ.revealed = True
-                        except Exception:
-                            print('The orb shows a vague location.')
-                            return
-                        if note:
-                            print(note)
-                        print(f'It reveals level {l} room ({x},{y}):')
-                        self.describe_room(targ)
-
-                    # Teleport the orb to a new empty room after a gaze
-                    def teleport_orb():
-                        # Use the shared teleport helper to move the orb
-                        try:
-                            self.teleport(castlemap, is_orb=True)
-                            print('The crystal orb winks and vanishes to another room.')
-                        except Exception:
-                            pass
-
-                    if choice == 'SOAP':
-                        print('YOU SEE A SOAP OPERA RERUN!')
-                        # no map coordinate for this silly vision
-                        teleport_orb()
-                        continue
-
-                    if choice == 'BLOODY':
-                        print('YOURSELF IN A BLOODY HEAP!')
-                        # reveal current room
-                        try:
-                            reveal_and_show(tuple(playerpos))
-                        except Exception:
-                            pass
-                        teleport_orb()
-                        continue
-
-                    if choice == 'ORB':
-                        print('***THE ORB OF ZOT***')
-                        # find the OrbOfZot location
-                        found = None
-                        for L in range(len(castlemap)):
-                            for X in range(8):
-                                for Y in range(8):
-                                    r = castlemap[L][X][Y]
-                                    if getattr(r, 'OrbOfZot', False):
-                                        found = (L,X,Y)
-                                        break
-                                if found: break
-                            if found: break
-                        reveal_and_show(found)
-                        teleport_orb()
-                        continue
-
-                    if choice == 'MONSTER':
-                        # pick a random monster type and find one in the map
-                        mons = []
-                        for L in range(len(castlemap)):
-                            for X in range(8):
-                                for Y in range(8):
-                                    r = castlemap[L][X][Y]
-                                    if getattr(r,'monster',''):
-                                        mons.append((L,X,Y,r.monster))
-                        if not mons:
-                            print('The orb shows only emptiness.')
-                            teleport_orb()
-                            continue
-                        L,X,Y,mon = random.choice(mons)
-                        print(f'{mon} GAZING BACK AT YOU!')
-                        reveal_and_show((L,X,Y))
-                        teleport_orb()
-                        continue
-
-                    if choice == 'ITEM':
-                        # look for treasures/books/good food
-                        candidates = []
-                        for L in range(len(castlemap)):
-                            for X in range(8):
-                                for Y in range(8):
-                                    r = castlemap[L][X][Y]
-                                    if getattr(r,'treasure',''):
-                                        candidates.append((L,X,Y,r.treasure))
-                                    if getattr(r,'misc','') == 'BOOK':
-                                        candidates.append((L,X,Y,'BOOK'))
-                                    if getattr(r,'food',''):
-                                        candidates.append((L,X,Y,r.food))
-                        if not candidates:
-                            print('The orb shows only emptiness.')
-                            teleport_orb()
-                            continue
-                        L,X,Y,item = random.choice(candidates)
-                        print('YOU SEE ' + str(item) + '!')
-                        reveal_and_show((L,X,Y))
-                        teleport_orb()
-                        continue
-
-                    if choice == 'POOL':
-                        # show a pool and a random pool effect
-                        pools = []
-                        for L in range(len(castlemap)):
-                            for X in range(8):
-                                for Y in range(8):
-                                    r = castlemap[L][X][Y]
-                                    if getattr(r,'misc','') == 'POOL':
-                                        pools.append((L,X,Y,r))
-                        if not pools:
-                            print('The orb shows only emptiness.')
-                            teleport_orb()
-                            continue
-                        L,X,Y,r = random.choice(pools)
-                        # Determine effect for message
-                        if getattr(r,'pool', False):
-                            stat, delta = r.pool
-                            if stat == 'sex':
-                                effect = 'sex-flip'
-                            elif stat == 'race':
-                                effect = f'transforming into {delta}'
-                            else:
-                                effect = ('stronger' if delta>0 else 'weaker') + ' (' + stat + ')'
-                        else:
-                            effect = 'some strange change'
-                        print('YOURSELF DRINKING FROM A POOL AND BECOMING ' + str(effect).upper())
-                        reveal_and_show((L,X,Y))
-                        teleport_orb()
-                        continue
-                # Reveal all rooms (RV) or hide all rooms (RH) during gameplay
-                if command == 'T':
-                    # Teleport player using OrbOfZot and RuneStaff
-                    self.teleport(castlemap, playerpos=playerpos, player=player, test_arg=test_arg, is_orb=False)
-                    # teleport counts as movement, so decrement timed effects
-                    self.decrement_timed_effects(player)
-                    continue
-                if command == 'RV':
-                    self.reveal_map(castlemap, True)
-                    print('All rooms revealed.')
-                    continue
-                if command == 'RH':
-                    self.reveal_map(castlemap, False)
-                    print('All rooms hidden.')
-                    continue
+                command = self.test_input('ENTER YOUR COMMAND (N/S/E/W/U/D/DR/I/M/F/L/O/G/T/R/Q/H)? ',
+                                          self.MAIN_CMDS, test_arg)
             except ValueError:
-                self.displayhelp(player, test_arg=test_arg)
+                print('** THAT ISN\'T A COMMAND. TYPE H FOR HELP.')
                 continue
-            # Movement handling: move player and decrement movement-based timers
-            try:
-                lvl, rx, ry = playerpos
-            except Exception:
-                lvl, rx, ry = playerpos[0], playerpos[1], playerpos[2]
-            try:
-                room = self.get_room(castlemap, lvl, rx, ry)
-            except Exception:
-                room = None
+            if command == 'Q':
+                self.print_spoils(player, won=False, quitter=True)
+                return
+            self.handle_command(command, castlemap, playerpos, player, monsters, test_arg=test_arg)
 
-            if command in ['N','S','E','W']:
-                # basic bounded movement
-                if command == 'N':
-                    rx = max(0, rx - 1)
-                elif command == 'S':
-                    rx = min(7, rx + 1)
-                elif command == 'W':
-                    ry = max(0, ry - 1)
-                elif command == 'E':
-                    ry = min(7, ry + 1)
-                playerpos[:] = [lvl, rx, ry]
-                # decrement movement-based timed effects
-                self.decrement_timed_effects(player)
-                self.displaymap(castlemap, playerpos, player=player)
-                self.displayroom(castlemap, playerpos, player=player)
-                continue
-            if command == 'U':
-                if room and getattr(room, 'stairup', None):
-                    playerpos[:] = list(room.stairup)
-                    self.decrement_timed_effects(player)
-                    self.displaymap(castlemap, playerpos, player=player)
-                    self.displayroom(castlemap, playerpos, player=player)
-                else:
-                    print('There are no stairs up here.')
-                continue
-            if command == 'D':
-                if room and getattr(room, 'stairdown', None):
-                    playerpos[:] = list(room.stairdown)
-                    self.decrement_timed_effects(player)
-                    self.displaymap(castlemap, playerpos, player=player)
-                    self.displayroom(castlemap, playerpos, player=player)
-                else:
-                    print('There are no stairs down here.')
-                continue
+        # Loop ends only when the player has died
+        self.print_spoils(player, won=False)
 
-            # I wish Python had a case keyword
-            # Do Stuff
+    def handle_command(self, command, castlemap, playerpos, player, monsters, test_arg=None):
+        """Carry out one main-prompt command (everything except Q)."""
+        room = self.get_room(castlemap, *playerpos)
+
+        if command in self.MOVE_CMDS:
+            prevpos = list(playerpos)
+            if not self.move(playerpos, command, room):
+                return
+            self.pass_turn(castlemap, playerpos, player)
             self.atmosphere(player, monsters)
+            self.enter_room(castlemap, playerpos, player, prevpos, test_arg=test_arg)
+        elif command == 'T':
+            if self.teleport(castlemap, playerpos=playerpos, player=player, test_arg=test_arg) is None:
+                return
+            # teleport counts as movement
+            self.pass_turn(castlemap, playerpos, player)
+            self.enter_room(castlemap, playerpos, player, None, test_arg=test_arg, via_teleport=True)
+        elif command == 'R':
+            self.rest(castlemap, playerpos, player, test_arg=test_arg)
+        elif command == 'H':
+            self.displayhelp(player, test_arg=test_arg)
+        elif command == 'I':
+            self.displaystatus(player)
+        elif command == 'M':
+            self.displaymap(castlemap, playerpos, player=player)
+        elif command == 'DR':
+            # Drink: prefer the pool if one is here, otherwise use a consumable
+            if room.misc == 'POOL':
+                self.drink_from_pool(player, room, test_arg=test_arg)
+            else:
+                self.use_consumable(player, in_combat=False, test_arg=test_arg)
+        elif command == 'F':
+            self.use_light_source(castlemap, playerpos, player, test_arg=test_arg, consume_flare=True)
+        elif command == 'L':
+            self.use_light_source(castlemap, playerpos, player, test_arg=test_arg, consume_flare=False)
+        elif command == 'G':
+            self.gaze(castlemap, playerpos, room)
+        elif command == 'O':
+            if room.misc == 'CHEST':
+                if self.handle_chest(castlemap, playerpos, player, room, test_arg=test_arg) == 'moved':
+                    self.enter_room(castlemap, playerpos, player, None, test_arg=test_arg)
+            elif room.misc == 'BOOK':
+                self.open_book(player, room, test_arg=test_arg)
+            else:
+                print("** THE ONLY THING YOU OPENED WAS YOUR BIG MOUTH!")
+        elif command == 'RV':
+            self.reveal_map(castlemap, True)
+            print('All rooms revealed.')
+        elif command == 'RH':
+            self.reveal_map(castlemap, False)
+            print('All rooms hidden.')
 
-            # After atmospheric effects, check the player's current room for monsters/vendors
+    def move(self, playerpos, direction, room):
+        """Move the player one step (N/S/E/W) or along stairs (U/D).
+        Returns True if the player moved, False if the way was blocked."""
+        if direction in ('U', 'D'):
+            dest = room.stairup if direction == 'U' else room.stairdown
+            if not dest:
+                print(f"** THERE ARE NO STAIRS GOING {'UP' if direction == 'U' else 'DOWN'} FROM HERE!")
+                return False
+            playerpos[:] = list(dest)
+            return True
+        coords = self.get_adjacent_coords(*playerpos, direction)
+        if not coords:
+            print("** YOU CAN'T GO THAT WAY. THERE'S A WALL!")
+            return False
+        playerpos[:] = list(coords)
+        return True
+
+    def enter_room(self, castlemap, playerpos, player, prevpos, test_arg=None, via_teleport=False):
+        """Resolve everything in the room the player just arrived in.
+        - prevpos: where the player came from (they flee back there), or None.
+        - via_teleport: True if the player teleported in (the only way to claim the Orb of Zot).
+        """
+        room = self.get_room(castlemap, *playerpos)
+
+        # Hazards that move the player on before they can look around
+        if room.sinkhole:
+            room.revealed = True
+            print('YOU FELL THROUGH A SINKHOLE!')
+            playerpos[:] = list(room.sinkhole)
+            return self.enter_room(castlemap, playerpos, player, None, test_arg=test_arg)
+        # The Orb of Zot's room looks and acts like a warp unless you teleport straight into it
+        if room.misc == 'WARP' or (room.OrbOfZot and not via_teleport):
+            room.revealed = True
+            print('YOU STEPPED INTO A WARP!')
+            playerpos[:] = list(self.get_random_empty_room(castlemap))
+            return self.enter_room(castlemap, playerpos, player, None, test_arg=test_arg)
+
+        self.displaymap(castlemap, playerpos, player=player)
+        self.displayroom(castlemap, playerpos, player=player)
+
+        if room.curse and room.curse not in player.setdefault('curses', []):
+            player['curses'].append(room.curse)
+            print(CURSE_MESSAGES[room.curse])
+            if not self.curse_active(player, room.curse):
+                ward = CURSE_WARDS[room.curse]
+                holder = f'YOUR {ward}' if ward in player.get('Treasures', []) else 'THE POWER YOU CARRY'
+                print(f'...BUT {holder} GLOWS WARMLY AND HOLDS IT AT BAY.')
+
+        if room.OrbOfZot:
+            print('GREAT UNMITIGATED ZOT!')
+            print('YOU JUST FOUND ***THE ORB OF ZOT***!')
+            player['OrbOfZot'] = True
+            room.OrbOfZot = False
+
+        # Monsters and vendors
+        if room.monster == 'VENDOR' and not player.get('vendors_angry'):
+            fight = self.meet_vendor(player, room, test_arg=test_arg)
+        else:
+            fight = bool(room.monster)
+            if room.monster == 'VENDOR':
+                print('THE VENDOR RECOGNIZES YOU. "MURDERER! MY COUSIN WAS A VENDOR TOO!"')
+        if fight:
+            foe = room.monster
+            self.combat(player, foe, room, test_arg=test_arg)
+            if player['hp'] <= 0:
+                return
+            if room.monster:
+                # The monster is still here, so the player ran away
+                self.flee(castlemap, playerpos, player, prevpos, test_arg=test_arg)
+                return
+            if foe == 'VENDOR':
+                self.loot_vendor(player)
+
+        # Interactive features
+        if room.misc == 'CHEST':
+            result = self.handle_chest(castlemap, playerpos, player, room, test_arg=test_arg)
+            if player['hp'] <= 0:
+                return
+            if result == 'moved':
+                return self.enter_room(castlemap, playerpos, player, None, test_arg=test_arg)
+        if room.misc == 'POOL':
+            pool_phrases = [
+                'The pool glows softly and the air above it seems warmer. It calls to you.',
+                'The water shimmers as if something alive is moving beneath the surface.',
+                'A delicious coolness rises from the pool; it looks like the answer to every ache.',
+                'The still pool seems almost too inviting, as though it wants to be touched.'
+            ]
+            print(random.choice(pool_phrases))
             try:
-                lvl, rx, ry = playerpos
-            except Exception:
-                lvl, rx, ry = playerpos[0], playerpos[1], playerpos[2]
+                action = self.test_input('THERE IS A POOL HERE. (DRINK/LEAVE): ', ['DRINK', 'LEAVE'], test_arg)
+            except ValueError:
+                action = 'LEAVE'
+            if action == 'DRINK':
+                self.drink_from_pool(player, room, test_arg=test_arg)
+        if room.misc == 'BOOK':
+            book_phrases = [
+                'A dusty tome lies on the floor, its cover pulsing with a faint inner light.',
+                'You hear a whisper from the book that sounds almost like a promise.',
+                'The book seems to hum softly, as though it knows secrets you do not.',
+                'The leather cover of the book is warm to the touch and strangely inviting.'
+            ]
+            print(random.choice(book_phrases))
             try:
-                room = self.get_room(castlemap, lvl, rx, ry)
-            except Exception:
-                room = None
+                action = self.test_input('THERE IS A BOOK HERE. (OPEN/LEAVE): ', ['OPEN', 'LEAVE'], test_arg)
+            except ValueError:
+                action = 'LEAVE'
+            if action == 'OPEN':
+                self.open_book(player, room, test_arg=test_arg)
 
-            if room:
-                # Auto-pickup food in the room (optional)
-                if getattr(room, 'food', ''):
-                    f = room.food
-                    print(f'You see {f} here.')
-                    try:
-                        take = self.test_input(f'PICK UP {f}? (Y/N): ', ['Y','N'], None)
-                    except ValueError:
-                        take = 'N'
-                    if take == 'Y':
-                        player.setdefault('food', []).append(f)
-                        room.food = ''
-                        print(f'You picked up {f}.')
+        self.pick_up_items(player, room, test_arg=test_arg)
 
-                # Offer to open chest if present
-                if getattr(room, 'misc', '') == 'CHEST':
-                    cmds_chest = ['OPEN','PICK','SMASH','LEAVE']
-                    try:
-                        action = self.test_input('THERE IS A CHEST HERE. (OPEN/PICK/SMASH/LEAVE): ', cmds_chest, None)
-                    except ValueError:
-                        action = 'LEAVE'
-                    # helper to actually grant contents
-                    def trigger_trap():
-                        """Random chance for chest traps: explosion (10%) or gas (15%).
-                        Returns 'exploded', 'gassed', 'dead', or None if no trap."""
-                        r = random.random()
-                        # Explosion: destroy contents, random 1d10 damage mitigated
-                        if r < 0.10:
-                            print('KABOOM! IT EXPLODES!!')
-                            # roll 1d10
-                            dmg = random.randint(1, 10)
-                            # mitigation: armor type static value (as in combat) plus positive dexterity modifier
-                            armor = player.get('armor', 'NO ARMOR')
-                            armor_reduce = ARMOR_REDUCTION.get(armor, 0)
-                            dex_mod = (player.get('dex', 10) - 10) // 2
-                            dex_red = max(0, dex_mod)
-                            mitig = armor_reduce + dex_red
-                            taken = max(0, dmg - mitig)
-                            player['hp'] = player.get('hp', player.get('max_hp', 0)) - taken
-                            # degrade armor if it absorbed some damage (mirror combat behavior)
-                            if armor != 'NO ARMOR' and taken > 0:
-                                player['armorhealth'] = player.get('armorhealth', 1) - 1
-                                if player['armorhealth'] <= 0:
-                                    print(f'Your {armor} is destroyed by the blast!')
-                                    player['armor'] = 'NO ARMOR'
-                                    player['armortype'] = 'NO ARMOR'
-                            # discard contents
-                            try:
-                                room.gold = 0
-                                room.treasure = ''
-                                room.potions = {}
-                                room.misc = ''
-                            except Exception:
-                                pass
-                            print(f'You take {taken} damage.')
-                            if player.get('hp', 0) <= 0:
-                                print('You are killed by the explosion!')
-                                self.print_spoils(player, won=False)
-                                return 'dead'
-                            return 'exploded'
-                        # Gas: small damage and stagger to a random adjacent room
-                        if r < 0.25:
-                            print('GAS! YOU STAGGER FROM THE ROOM!')
-                            # lethal gas: reduce you to 1 HP (perilous, but not instant death)
-                            player['hp'] = 1
-                            # choose a random adjacent room to stagger into
-                            adj = []
-                            for d in ['N','S','E','W']:
-                                coords = self.get_adjacent_coords(lvl, rx, ry, d)
-                                if coords:
-                                    adj.append(coords)
-                            if not adj:
-                                print('You stagger but there is nowhere to go.')
-                                return 'gassed'
-                            nl, nx, ny = random.choice(adj)
-                            playerpos[:] = [nl, nx, ny]
-                            # moving counts as movement round
-                            self.decrement_timed_effects(player)
-                            self.displaymap(castlemap, playerpos, player=player)
-                            self.displayroom(castlemap, playerpos, player=player)
-                            return 'gassed'
+        # Things that just sit here
+        if room.misc == 'CRYSTAL ORB':
+            print('THERE IS A CRYSTAL ORB HERE. (G TO GAZE)')
+        elif room.misc == 'SOAP':
+            print('A TINY TELEVISION FLICKERS IN THE CORNER, PLAYING A SOAP OPERA.')
+        if room.stairup:
+            print('THERE ARE STAIRS GOING UP HERE.')
+        if room.stairdown:
+            print('THERE ARE STAIRS GOING DOWN HERE.')
+        if room.exit:
+            print('YOU ARE AT THE ENTRANCE.')
 
-                    def grant_contents():
-                        if getattr(room, 'gold', 0):
-                            g = room.gold
-                            player['gold'] += g
-                            print(f'You find {g} gold in the chest.')
-                            room.gold = 0
-                        if getattr(room, 'treasure', ''):
-                            t = room.treasure
-                            player['Treasures'].append(t)
-                            room.treasure = ''
-                            print(f'You find a treasure: {t}')
-                            self.apply_treasure_effects(player, t)
-                        if getattr(room, 'potions', None):
-                            for k,v in list(room.potions.items()):
-                                player['potions'][k] = player['potions'].get(k, 0) + v
-                            print('You also find potions: ' + ', '.join([f"{k}:{v}" for k,v in room.potions.items()]))
-                            room.potions = {}
-                        room.misc = ''
-                    if action == 'OPEN':
-                        if getattr(room, 'locked', False):
-                            print('The chest is locked.')
-                        else:
-                            outcome = trigger_trap()
-                            if outcome == 'dead':
-                                return
-                            if outcome is None:
-                                grant_contents()
-                            else:
-                                continue
-                    elif action == 'PICK':
-                        if not getattr(room, 'locked', False):
-                            print('The chest is not locked; you open it.')
-                            outcome = trigger_trap()
-                            if outcome == 'dead':
-                                return
-                            if outcome is None:
-                                grant_contents()
-                            else:
-                                continue
-                        else:
-                            # Lockpicking skill check
-                            race = player.get('race','').upper()
-                            race_mod = 0
-                            if race == 'HOBBIT':
-                                race_mod = 1
-                            elif race == 'DWARF':
-                                race_mod = -1
-                            dex_mod = (player.get('dex',10) - 10) // 2
-                            roll = random.randint(1,20) + dex_mod + race_mod
-                            required = 10 + getattr(room,'lock_level',1) * 2
-                            if roll >= required:
-                                print('You successfully pick the lock.')
-                                room.locked = False
-                                outcome = trigger_trap()
-                                if outcome == 'dead':
-                                    return
-                                if outcome is None:
-                                    grant_contents()
-                                else:
-                                    continue
-                            else:
-                                print('You fail to pick the lock.')
-                    elif action == 'SMASH':
-                        # Smash attempt; strength-based with dwarf bonus
-                        race = player.get('race','').upper()
-                        smash_mod = 1 if race == 'DWARF' else 0
-                        str_mod = (player.get('str',10) - 10) // 2
-                        roll = random.randint(1,20) + str_mod + smash_mod
-                        required = 10
-                        if roll >= required:
-                            print('You smash the chest open!')
-                            outcome = trigger_trap()
-                            if outcome == 'dead':
-                                return
-                            if outcome is None:
-                                # gold is safe
-                                if getattr(room, 'gold', 0):
-                                    g = room.gold
-                                    player['gold'] += g
-                                    print(f'You find {g} gold in the chest.')
-                                    room.gold = 0
-                                # treasures and potions may be destroyed
-                                if getattr(room, 'treasure', ''):
-                                    if random.random() < 0.5:
-                                        print('The treasure was crushed and destroyed!')
-                                        room.treasure = ''
-                                    else:
-                                        t = room.treasure
-                                        player['Treasures'].append(t)
-                                        room.treasure = ''
-                                        print(f'You salvage a treasure: {t}')
-                                        self.apply_treasure_effects(player, t)
-                                if getattr(room, 'potions', None):
-                                    salvaged = {}
-                                    for k,v in list(room.potions.items()):
-                                        kept = 0
-                                        for _ in range(v):
-                                            if random.random() < 0.5:
-                                                kept += 1
-                                        if kept:
-                                            salvaged[k] = kept
-                                            player['potions'][k] = player['potions'].get(k,0) + kept
-                                    if salvaged:
-                                        print('You salvage some potions: ' + ', '.join([f"{k}:{v}" for k,v in salvaged.items()]))
-                                    else:
-                                        print('All potions were ruined in the smashing.')
-                                    room.potions = {}
-                                room.misc = ''
-                        else:
-                            print('You fail to smash the chest.')
+    def meet_vendor(self, player, room, test_arg=None):
+        """A friendly vendor: trade, attack, or ignore. Returns True if the player attacks."""
+        print('THERE IS A VENDOR HERE. YOU MAY TRADE WITH, ATTACK, OR IGNORE THE VENDOR.')
+        while True:
+            try:
+                choice = self.test_input('T)RADE, A)TTACK, OR I)GNORE? ', ['T', 'A', 'I'], test_arg)
+                break
+            except ValueError:
+                print(f"** NICE SHOT, {player.get('race', 'ADVENTURER')}!")
+        if choice == 'T':
+            self.vendor_interaction(player, room, test_arg=test_arg)
+        elif choice == 'A':
+            player['vendors_angry'] = True
+            print("YOU'LL BE SORRY THAT YOU DID THAT!")
+            return True
+        return False
+
+    def loot_vendor(self, player):
+        """Killing a vendor gets you all his wares, as in the original."""
+        print('YOU GET ALL HIS WARES:')
+        print('PLATE ARMOR')
+        player['armor'] = player['armortype'] = 'PLATE'
+        player['armorhealth'] = ARMOR_REDUCTION['PLATE'] * ARMOR_DURABILITY
+        print('A SWORD')
+        player['weapon'] = 'SWORD'
+        player['weapondamage'] = WEAPON_DAMAGE['SWORD']
+        for p in ('strength', 'intelligence', 'dexterity'):
+            print(f'A {p.upper()} POTION')
+            player['potions'][p] = player['potions'].get(p, 0) + 1
+        if not player.get('haslamp'):
+            print('A LAMP')
+            player['haslamp'] = True
+
+    def pick_up_items(self, player, room, test_arg=None):
+        """Collect loose items in the room. A chest's gold and treasure stay put until it's opened."""
+        if room.food:
+            f = room.food
+            print(f'You see {f} here.')
+            try:
+                take = self.test_input(f'PICK UP {f}? (Y/N): ', ['Y', 'N'], None)
+            except ValueError:
+                take = 'N'
+            if take == 'Y':
+                player.setdefault('food', []).append(f)
+                room.food = ''
+                print(f'You picked up {f}.')
+        if room.misc != 'CHEST':
+            if room.gold:
+                print(f'YOU HAVE FOUND {room.gold} GOLD PIECES!')
+                player['gold'] += room.gold
+                room.gold = 0
+            if room.treasure:
+                t = room.treasure
+                print(f'HERE IS A TREASURE: THE {t}! IT\'S NOW YOURS.')
+                player['Treasures'].append(t)
+                room.treasure = ''
+                self.apply_treasure_effects(player, t)
+        if room.misc == 'FLARES':
+            n = random.randint(1, 5)
+            print(f'YOU HAVE FOUND {n} FLARES!')
+            player['flares'] = player.get('flares', 0) + n
+            room.misc = ''
+        if room.misc == 'LAMP' and not player.get('haslamp'):
+            print('YOU HAVE FOUND A LAMP!')
+            player['haslamp'] = True
+            room.misc = ''
+        if room.RuneStaff and not room.monster:
+            print('GREAT ZOT! YOU HAVE FOUND THE RUNESTAFF!')
+            player['RuneStaff'] = True
+            room.RuneStaff = False
+
+    def flee(self, castlemap, playerpos, player, prevpos, test_arg=None):
+        """Move a player who escaped combat back where they came from, or to a random adjacent room."""
+        if prevpos is None or prevpos[0] != playerpos[0]:
+            adj = [c for d in ('N', 'S', 'E', 'W')
+                   if (c := self.get_adjacent_coords(*playerpos, d))]
+            prevpos = random.choice(adj)
+        print('YOU FLEE THE ROOM!')
+        playerpos[:] = list(prevpos)
+        self.enter_room(castlemap, playerpos, player, None, test_arg=test_arg)
+
+    def iter_rooms(self, castlemap):
+        """Yield (level, x, y, room) for every room in the castle."""
+        for L in range(len(castlemap)):
+            for X in range(8):
+                for Y in range(8):
+                    yield L, X, Y, castlemap[L][X][Y]
+
+    def gaze(self, castlemap, playerpos, room):
+        """Gaze into a Crystal Orb if present in the room."""
+        if room.misc != 'CRYSTAL ORB':
+            print("** IT'S HARD TO GAZE WITHOUT AN ORB!")
+            return
+
+        def reveal_and_show(coords, note=None):
+            l, x, y = coords
+            targ = self.get_room(castlemap, l, x, y)
+            targ.revealed = True
+            if note:
+                print(note)
+            print(f'It reveals level {l} room ({x},{y}):')
+            self.describe_room(targ)
+
+        def finish():
+            # The crystal orb moves to a new empty room after every gaze
+            self.teleport(castlemap, playerpos=playerpos, is_orb=True)
+            print('The crystal orb winks and vanishes to another room.')
+
+        choice = random.choice(['ITEM', 'BLOODY', 'POOL', 'MONSTER', 'ORB', 'SOAP'])
+
+        if choice == 'SOAP':
+            print('YOU SEE A SOAP OPERA RERUN!')
+        elif choice == 'BLOODY':
+            print('YOURSELF IN A BLOODY HEAP!')
+            reveal_and_show(tuple(playerpos))
+        elif choice == 'ORB':
+            print('***THE ORB OF ZOT***')
+            found = next(((L, X, Y) for L, X, Y, r in self.iter_rooms(castlemap) if r.OrbOfZot), None)
+            if found:
+                reveal_and_show(found)
+            else:
+                print('The orb shows nothing of interest.')
+        elif choice == 'MONSTER':
+            mons = [(L, X, Y, r.monster) for L, X, Y, r in self.iter_rooms(castlemap) if r.monster]
+            if mons:
+                L, X, Y, mon = random.choice(mons)
+                print(f'{mon} GAZING BACK AT YOU!')
+                reveal_and_show((L, X, Y))
+            else:
+                print('The orb shows only emptiness.')
+        elif choice == 'ITEM':
+            # look for treasures/books/good food
+            candidates = []
+            for L, X, Y, r in self.iter_rooms(castlemap):
+                if r.treasure:
+                    candidates.append((L, X, Y, r.treasure))
+                if r.misc == 'BOOK':
+                    candidates.append((L, X, Y, 'BOOK'))
+                if r.food:
+                    candidates.append((L, X, Y, r.food))
+            if candidates:
+                L, X, Y, item = random.choice(candidates)
+                print('YOU SEE ' + str(item) + '!')
+                reveal_and_show((L, X, Y))
+            else:
+                print('The orb shows only emptiness.')
+        elif choice == 'POOL':
+            pools = [(L, X, Y, r) for L, X, Y, r in self.iter_rooms(castlemap) if r.misc == 'POOL']
+            if pools:
+                L, X, Y, r = random.choice(pools)
+                if r.pool:
+                    stat, delta = r.pool
+                    if stat == 'sex':
+                        effect = 'sex-flip'
+                    elif stat == 'race':
+                        effect = f'transforming into {delta}'
                     else:
-                        # LEAVE
-                        pass
+                        effect = ('stronger' if delta > 0 else 'weaker') + ' (' + stat + ')'
+                else:
+                    effect = 'some strange change'
+                print('YOURSELF DRINKING FROM A POOL AND BECOMING ' + str(effect).upper())
+                reveal_and_show((L, X, Y))
+            else:
+                print('The orb shows only emptiness.')
+        finish()
 
-                if getattr(room, 'misc', '') == 'POOL':
-                    pool_phrases = [
-                        'The pool glows softly and the air above it seems warmer. It calls to you.',
-                        'The water shimmers as if something alive is moving beneath the surface.',
-                        'A delicious coolness rises from the pool; it looks like the answer to every ache.',
-                        'The still pool seems almost too inviting, as though it wants to be touched.'
-                    ]
-                    print(random.choice(pool_phrases))
-                    cmds_pool = ['DRINK','LEAVE']
-                    try:
-                        action = self.test_input('THERE IS A POOL HERE. (DRINK/LEAVE): ', cmds_pool, test_arg)
-                    except ValueError:
-                        action = 'LEAVE'
-                    if action == 'DRINK':
-                        self.drink_from_pool(player, room, test_arg=test_arg)
-                    continue
+    def handle_chest(self, castlemap, playerpos, player, room, test_arg=None):
+        """Offer to open/pick/smash a chest in the room.
+        Returns 'moved' if a gas trap staggered the player into another room, else None.
+        Check player['hp'] afterwards: an explosion can kill."""
+        try:
+            action = self.test_input('THERE IS A CHEST HERE. (OPEN/PICK/SMASH/LEAVE): ',
+                                     ['OPEN', 'PICK', 'SMASH', 'LEAVE'], None)
+        except ValueError:
+            action = 'LEAVE'
 
-                if getattr(room, 'misc', '') == 'BOOK':
-                    book_phrases = [
-                        'A dusty tome lies on the floor, its cover pulsing with a faint inner light.',
-                        'You hear a whisper from the book that sounds almost like a promise.',
-                        'The book seems to hum softly, as though it knows secrets you do not.',
-                        'The leather cover of the book is warm to the touch and strangely inviting.'
-                    ]
-                    print(random.choice(book_phrases))
-                    cmds_book = ['OPEN','LEAVE']
-                    try:
-                        action = self.test_input('THERE IS A BOOK HERE. (OPEN/LEAVE): ', cmds_book, test_arg)
-                    except ValueError:
-                        action = 'LEAVE'
-                    if action == 'OPEN':
-                        self.open_book(player, room, test_arg=test_arg)
-                    continue
+        def trigger_trap():
+            """Random chance for chest traps: explosion (10%) or gas (15%).
+            Returns 'exploded', 'gassed', 'moved', or None if no trap."""
+            r = random.random()
+            # Explosion: destroy contents, random 1d10 damage mitigated
+            if r < 0.10:
+                print('KABOOM! IT EXPLODES!!')
+                dmg = random.randint(1, 10)
+                # mitigation: a quick dodge (positive dexterity modifier), then armor as in combat
+                dex_red = max(0, (player.get('dex', 10) - 10) // 2)
+                taken = self.armor_absorb(player, max(0, dmg - dex_red), source='blast')
+                player['hp'] -= taken
+                # discard contents
+                room.gold = 0
+                room.treasure = ''
+                room.potions = {}
+                room.misc = ''
+                print(f'You take {taken} damage.')
+                if player['hp'] <= 0:
+                    print('You are killed by the explosion!')
+                return 'exploded'
+            # Gas: reduce you to 1 HP and stagger to a random adjacent room
+            if r < 0.25:
+                print('GAS! YOU STAGGER FROM THE ROOM!')
+                player['hp'] = 1
+                adj = [c for d in ('N', 'S', 'E', 'W')
+                       if (c := self.get_adjacent_coords(*playerpos, d))]
+                if not adj:
+                    print('You stagger but there is nowhere to go.')
+                    return 'gassed'
+                playerpos[:] = list(random.choice(adj))
+                # moving counts as movement round
+                self.pass_turn(castlemap, playerpos, player)
+                return 'moved'
+            return None
 
-                mon = getattr(room, 'monster', '')
-                if mon == 'VENDOR':
-                    # Interact with vendor
-                    self.vendor_interaction(player, test_arg=test_arg)
-                    # continue main loop
-                    continue
-                elif mon and mon != '':
-                    # Engage in combat with the monster
-                    survived = self.combat(player, mon, room, test_arg=test_arg)
-                    if not survived:
-                        print('Game over.')
-                        self.print_spoils(player, won=False)
-                        return
-                    # after combat, continue game loop
-                    continue
+        def grant_contents():
+            if not (room.gold or room.treasure or room.potions):
+                print('The chest is empty. Someone got here first.')
+            if room.gold:
+                player['gold'] += room.gold
+                print(f'You find {room.gold} gold in the chest.')
+                room.gold = 0
+            if room.treasure:
+                t = room.treasure
+                player['Treasures'].append(t)
+                room.treasure = ''
+                print(f'You find a treasure: {t}')
+                self.apply_treasure_effects(player, t)
+            if room.potions:
+                for k, v in room.potions.items():
+                    player['potions'][k] = player['potions'].get(k, 0) + v
+                print('You also find potions: ' + ', '.join([f"{k}:{v}" for k, v in room.potions.items()]))
+                room.potions = {}
+            room.misc = ''
 
-        # End of main loop: player died without an early return
-        if player.get('hp', 0) <= 0:
-            self.print_spoils(player, won=False)
+        def open_it():
+            outcome = trigger_trap()
+            if outcome is None:
+                grant_contents()
+            return 'moved' if outcome == 'moved' else None
+
+        if action == 'OPEN':
+            if room.locked:
+                print('The chest is locked.')
+                return None
+            return open_it()
+        if action == 'PICK':
+            if not room.locked:
+                print('The chest is not locked; you open it.')
+                return open_it()
+            # Lockpicking skill check
+            race = player.get('race', '').upper()
+            race_mod = 1 if race == 'HOBBIT' else -1 if race == 'DWARF' else 0
+            dex_mod = (player.get('dex', 10) - 10) // 2
+            roll = random.randint(1, 20) + dex_mod + race_mod
+            required = 10 + (room.lock_level or 1) * 2
+            if roll < required:
+                print('You fail to pick the lock.')
+                return None
+            print('You successfully pick the lock.')
+            room.locked = False
+            return open_it()
+        if action == 'SMASH':
+            # Smash attempt; strength-based with dwarf bonus
+            smash_mod = 1 if player.get('race', '').upper() == 'DWARF' else 0
+            str_mod = (player.get('str', 10) - 10) // 2
+            roll = random.randint(1, 20) + str_mod + smash_mod
+            if roll < 10:
+                print('You fail to smash the chest.')
+                return None
+            print('You smash the chest open!')
+            outcome = trigger_trap()
+            if outcome is not None:
+                return 'moved' if outcome == 'moved' else None
+            # gold is safe
+            if room.gold:
+                player['gold'] += room.gold
+                print(f'You find {room.gold} gold in the chest.')
+                room.gold = 0
+            # treasures and potions may be destroyed
+            if room.treasure:
+                if random.random() < 0.5:
+                    print('The treasure was crushed and destroyed!')
+                    room.treasure = ''
+                else:
+                    t = room.treasure
+                    player['Treasures'].append(t)
+                    room.treasure = ''
+                    print(f'You salvage a treasure: {t}')
+                    self.apply_treasure_effects(player, t)
+            if room.potions:
+                salvaged = {}
+                for k, v in room.potions.items():
+                    kept = sum(1 for _ in range(v) if random.random() < 0.5)
+                    if kept:
+                        salvaged[k] = kept
+                        player['potions'][k] = player['potions'].get(k, 0) + kept
+                if salvaged:
+                    print('You salvage some potions: ' + ', '.join([f"{k}:{v}" for k, v in salvaged.items()]))
+                else:
+                    print('All potions were ruined in the smashing.')
+                room.potions = {}
+            room.misc = ''
+        # LEAVE
+        return None
 
     def displaymap(self, castlemap, playerpos, player=None):
         # Backwards-compatible wrapper: display the level map containing playerpos
@@ -693,26 +990,29 @@ class WizardsCastle(object):
         def glyph_for(room, is_player=False):
             if not getattr(room, 'revealed', True) and not is_player:
                 return '?'
-            if getattr(room, 'RuneStaff', False):
-                return 'R'
+            # The Orb of Zot hides as a warp, and the RuneStaff's room just shows its
+            # guardian monster, so the map never gives either one away.
             if getattr(room, 'OrbOfZot', False):
-                return 'O'
+                return 'W'
             mon = getattr(room, 'monster', '')
             if mon:
                 return 'V' if mon == 'VENDOR' else 'M'
-            if getattr(room, 'treasure', ''):
+            if room.exit:
+                return 'E'
+            if room.treasure and room.misc != 'CHEST':
                 return 'T'
-            if getattr(room, 'food', ''):
-                return 'F'
-            if getattr(room, 'misc', ''):
-                m = room.misc
-                return 'O' if m == 'CRYSTAL ORB' else m[0]
-            if getattr(room, 'sinkhole', False):
+            if room.misc:
+                return MISC_GLYPHS.get(room.misc, room.misc[0])
+            if room.gold:
+                return 'G'
+            if room.food:
+                return 'R'
+            if room.sinkhole:
                 return 'S'
-            if getattr(room, 'stairup', False):
-                return '<'
-            if getattr(room, 'stairdown', False):
-                return '>'
+            if room.stairup:
+                return 'U'
+            if room.stairdown:
+                return 'D'
             return '.'
 
         def color_for_char(ch, is_player=False):
@@ -723,15 +1023,15 @@ class WizardsCastle(object):
                 return f"{C_RED}{ch}{C_RESET}"
             if ch == 'V':
                 return f"{C_CYAN}{ch}{C_RESET}"
-            if ch in ('R', 'O'):
+            if ch in ('O', 'W', 'P', 'B'):
                 return f"{C_MAGENTA}{ch}{C_RESET}"
-            if ch == 'T':
+            if ch in ('T', 'G', 'C'):
                 return f"{C_YELLOW}{ch}{C_RESET}"
-            if ch == 'F':
+            if ch in ('R', 'F', 'L'):
                 return f"{C_GREEN}{ch}{C_RESET}"
-            if ch == 'S':
+            if ch in ('S', 'X'):
                 return f"{C_RED}{ch}{C_RESET}"
-            if ch in ('<', '>'):
+            if ch in ('U', 'D', 'E'):
                 return f"{C_BLUE}{ch}{C_RESET}"
             if ch == '?':
                 return f"{C_WHITE}{ch}{C_RESET}"
@@ -744,8 +1044,7 @@ class WizardsCastle(object):
             lines.append(f"Treasure: {getattr(room,'treasure','') or 'None'}")
             lines.append(f"Food: {getattr(room,'food','') or 'None'}")
             flags = []
-            if getattr(room,'RuneStaff',False): flags.append('Runestaff')
-            if getattr(room,'OrbOfZot',False): flags.append('OrbOfZot')
+            if getattr(room,'OrbOfZot',False): flags.append('Warp')  # the Orb hides as a warp
             if getattr(room,'sinkhole',False): flags.append('Sinkhole')
             if getattr(room,'stairup',False): flags.append('StairsUp')
             if getattr(room,'stairdown',False): flags.append('StairsDown')
@@ -809,8 +1108,7 @@ class WizardsCastle(object):
         print(f'Treasure: {getattr(room,"treasure","") or "None"}')
         print(f'Food: {getattr(room,"food","") or "None"}')
         flags = []
-        if getattr(room,'RuneStaff',False): flags.append('Runestaff')
-        if getattr(room,'OrbOfZot',False): flags.append('OrbOfZot')
+        if getattr(room,'OrbOfZot',False): flags.append('Warp')  # the Orb hides as a warp
         if getattr(room,'sinkhole',False): flags.append('Sinkhole')
         if getattr(room,'stairup',False): flags.append('StairsUp')
         if getattr(room,'stairdown',False): flags.append('StairsDown')
@@ -826,19 +1124,14 @@ class WizardsCastle(object):
 
     def teleport(self, castlemap, playerpos=None, player=None, test_arg=None, dest=None, is_orb=False):
         """Teleport helper: moves the player or the crystal orb.
-        - If is_orb=True: moves the CRYSTAL ORB to `dest` or a random empty room.
+        - If is_orb=True: moves the CRYSTAL ORB in the room at `playerpos` to `dest` or a random empty room.
         - If is_orb=False: teleports the player to coordinates (prompted or `dest`), with perilous consequences possible.
         """
         if is_orb:
-            # clear any existing orb in the map
-            try:
-                for L in range(len(castlemap)):
-                    for X in range(8):
-                        for Y in range(8):
-                            if getattr(castlemap[L][X][Y], 'misc', '') == 'CRYSTAL ORB':
-                                castlemap[L][X][Y].misc = ''
-            except Exception:
-                pass
+            # Move only this orb; the castle has others
+            here = self.get_room(castlemap, *playerpos)
+            if here.misc == 'CRYSTAL ORB':
+                here.misc = ''
             if dest:
                 nl, nx, ny = dest
             else:
@@ -846,9 +1139,10 @@ class WizardsCastle(object):
             castlemap[nl][nx][ny].misc = 'CRYSTAL ORB'
             return (nl, nx, ny)
 
-        # Player teleport: require both OrbOfZot and RuneStaff per game rule
-        if not player or not (player.get('OrbOfZot') and player.get('RuneStaff')):
-            print("** YOU CAN'T TELEPORT WITHOUT THE RUNESTAFF AND ORB!")
+        # Player teleport: requires the RuneStaff (as in the original). Teleporting
+        # straight into the Orb of Zot's room is the only way to claim the Orb.
+        if not player or not player.get('RuneStaff'):
+            print("** YOU CAN'T TELEPORT WITHOUT THE RUNESTAFF!")
             return None
 
         # If dest provided, use it, otherwise prompt for coordinates
@@ -879,7 +1173,7 @@ class WizardsCastle(object):
             return None
         
         # CRITICAL FAILURE: Small chance the teleport goes horribly wrong
-        if random.random() < 0.10:
+        if random.random() < TELEPORT_DEATH_CHANCE:
             print('THE TELEPORT ENERGY SURGES OUT OF CONTROL!')
             print('YOU ARE RIPPED APART BY PLANAR FORCES AND SCATTERED ACROSS THE DIMENSIONS!')
             player['hp'] = 0
@@ -920,195 +1214,43 @@ class WizardsCastle(object):
             player['hp'] = 0
             return None
         
-        # perform teleport
+        # perform teleport; the caller resolves the new room with enter_room()
         playerpos[:] = [nl, nx, ny]
-        # show new location
-        self.displaymap(castlemap, playerpos, player=player)
-        self.displayroom(castlemap, playerpos, player=player)
         return (nl, nx, ny)
 
     def use_light_source(self, castlemap, playerpos, player, test_arg=None, consume_flare=False):
+        """As in the original: a flare lights up all 8 rooms around you, the lamp one room you choose.
+        Whatever is lit is marked on your map."""
+        lvl, rx, ry = playerpos
         if consume_flare:
             if player.get('flares', 0) <= 0:
-                print('You have no flares to use.')
+                print("** HEY BRIGHT ONE, YOU'RE OUT OF FLARES!")
                 return
             player['flares'] -= 1
-            print('You light a flare and wave it toward an adjacent room.')
-        else:
-            if not player.get('haslamp', False):
-                print('You do not have a lamp.')
-                return
-            print('You lift your lamp and aim its glow into an adjacent room.')
+            print('YOU LIGHT A FLARE. ITS GLARE FILLS THE ROOMS AROUND YOU.')
+            for x in range(max(0, rx - 1), min(SIZE, rx + 2)):
+                for y in range(max(0, ry - 1), min(SIZE, ry + 2)):
+                    castlemap[lvl][x][y].revealed = True
+            self.displaymap(castlemap, playerpos, player=player)
+            return
+        if not player.get('haslamp', False):
+            print("** YOU DON'T HAVE A LAMP!")
+            return
+        print('You lift your lamp and aim its glow into an adjacent room.')
         try:
             direction = self.test_input('Which direction? (N/S/E/W): ', ['N','S','E','W'], test_arg)
         except ValueError:
             print('You hesitate and decide not to look.')
             return
-        try:
-            lvl, rx, ry = playerpos
-        except Exception:
-            lvl, rx, ry = playerpos[0], playerpos[1], playerpos[2]
         coords = self.get_adjacent_coords(lvl, rx, ry, direction)
         if not coords:
             print('There is no adjacent room in that direction.')
             return
         _, nx, ny = coords
         room = self.get_room(castlemap, lvl, nx, ny)
+        room.revealed = True
         print('The light reveals the adjacent room:')
         self.describe_room(room)
-
-    def isexit(self, index):
-        if index == 4:
-            return True
-        else:
-            return False
-        
-    def initmap(self, mapsize, sinkholes):
-        """Initializes a 3D castle map (levels indexed 0..7).
-        Returns castlemap[level][x][y] where level is 0..7 and x,y are 0..7.
-        """
-        print("ZOT'S CREATING THE CASTLE...")
-        if getattr(self, 'debug', False):
-            print(f"DEBUG: initializing castlemap (levels=8, level size=8x8)")
-        # Build 0-based level list: levels 0..7
-        castlemap = [
-            [ [ Room() for _ in range(8) ] for _ in range(8) ]
-            for _ in range(8)
-        ]
-
-        # Set the exit at level 0, row 0, col 4
-        castlemap[0][0][4].exit = True
-        if getattr(self, 'debug', False):
-            print("DEBUG: exit set at level 0 (0,4)")
-
-        # Set stairs: for level 0..6 create stairs down at a random (x,y)
-        print('SETTING STAIRS...')
-        for level in range(0, 7):
-            rx = random.randint(0,7)
-            ry = random.randint(0,7)
-            # assign stairdown on current level and stairup on next level
-            castlemap[level][rx][ry].stairdown = (level+1, rx, ry)
-            castlemap[level+1][rx][ry].stairup = (level, rx, ry)
-            print(f"level: {level} stair at ({rx},{ry}) -> level {level+1}")
-            if getattr(self, 'debug', False):
-                print(f"DEBUG: stairs assigned between {level} <-> {level+1} at ({rx},{ry})")
-
-        # Set sinkholes (avoid level 0 and level 7)
-        print('CREATING SINKHOLES...')
-        sinks = random.randint(1, max(1, sinkholes))
-        placed = 0
-        attempts = 0
-        while placed < sinks and attempts < 1000:
-            attempts += 1
-            level = random.randint(1,6)
-            x = random.randint(0,7)
-            y = random.randint(0,7)
-            if not self.isoccupied(castlemap, level, x, y):
-                castlemap[level][x][y].sinkhole = (level+1, x, y)
-                placed += 1
-                print(f"Sinkhole at level {level} ({x},{y}) -> level {level+1}")
-                if getattr(self, 'debug', False):
-                    print(f"DEBUG: sinkhole placed at level {level} ({x},{y})")
-
-        return castlemap
-
-    def populatemap(self, castlemap, monsters, treasures, food, misc):
-        # Place RuneStaff
-        level, x, y = self.get_random_empty_room(castlemap)
-        castlemap[level][x][y].RuneStaff = True
-        # But not with a vendor!
-        rsmonster = random.choice(monsters)
-        while rsmonster == 'VENDOR':
-            rsmonster = random.choice(monsters)
-
-        castlemap[level][x][y].monster = rsmonster
-        if getattr(self, 'debug', False):
-            print(f"DEBUG: RuneStaff placed at level {level} ({x},{y}) with monster {castlemap[level][x][y].monster}")
-
-        # Place OrbOfZot
-        level, x, y = self.get_random_empty_room(castlemap)
-        castlemap[level][x][y].OrbOfZot = True
-        if getattr(self, 'debug', False):
-            print(f"DEBUG: OrbOfZot placed at level {level} ({x},{y})")
-
-        # Place Vendors: One per floor (levels 0..7)
-        for level in range(0, 8):
-            x, y = random.randint(0, 7), random.randint(0, 7)
-            while self.isoccupied(castlemap, level, x, y):
-                x, y = random.randint(0, 7), random.randint(0, 7)
-            castlemap[level][x][y].monster = 'VENDOR'
-            if getattr(self, 'debug', False):
-                print(f"DEBUG: Vendor placed at level {level} ({x},{y})")
-
-        # Place monsters: one per floor (levels 0..7)
-        for level in range(0, 8):
-            x, y = random.randint(0, 7), random.randint(0, 7)
-            while self.isoccupied(castlemap, level, x, y):
-                x, y = random.randint(0, 7), random.randint(0, 7)
-            castlemap[level][x][y].monster = monsters[level % len(monsters)]
-            if getattr(self, 'debug', False):
-                print(f"DEBUG: Monster {castlemap[level][x][y].monster} placed at level {level} ({x},{y})")
-
-        # Big monsters on deeper levels (place a set number of big monsters)
-        bigmonsters = ['GARGOYLE', 'CHIMERA', 'BALROG', 'DRAGON']
-        ttemp = treasures.copy()
-        # Repeat placement a small fixed number of times to populate deep areas
-        for monster in bigmonsters:
-            level, x, y = self.get_random_empty_room(castlemap, 4) # levels 4..7
-            castlemap[level][x][y].monster = monster
-            castlemap[level][x][y].gold = random.randint(300, 1000)
-            castlemap[level][x][y].misc = 'CHEST'
-            if ttemp:
-                castlemap[level][x][y].treasure = ttemp.pop(random.randint(0, len(ttemp)-1))
-            if getattr(self, 'debug', False):
-                print(f"DEBUG: Big monster {monster} placed at level {level} ({x},{y}) with treasure {castlemap[level][x][y].treasure}")
-
-        # Populate with food, misc, and treasures
-        for _ in range(len(food)):
-            level, x, y = self.get_random_empty_room(castlemap)
-            castlemap[level][x][y].food = food.pop()
-        for _ in range(len(misc)):
-            level, x, y = self.get_random_empty_room(castlemap)
-            val = misc.pop()
-            castlemap[level][x][y].misc = val
-            # If this is a pool, assign a hidden pool type (stat and delta)
-            if val == 'POOL':
-                # Pool flavors: stat +/- or race/sex transformations
-                pool_options = [
-                    ('str', 1), ('str', -1),
-                    ('int', 1), ('int', -1),
-                    ('dex', 1), ('dex', -1),
-                    ('race', 'ELF'), ('race', 'DWARF'), ('race', 'HOBBIT'), ('race', 'HUMAN'),
-                    ('sex', 'FLIP')
-                ]
-                castlemap[level][x][y].pool = random.choice(pool_options)
-            # if it's a chest, possibly lock it
-            if val == 'CHEST':
-                if random.random() < 0.5:
-                    castlemap[level][x][y].locked = True
-                    castlemap[level][x][y].lock_level = random.randint(1,3)
-        # Populate some chests with potions randomly
-        for level in range(8):
-            for x in range(8):
-                for y in range(8):
-                    room = castlemap[level][x][y]
-                    if getattr(room, 'misc', '') == 'CHEST':
-                        # random chance to include 0-2 potions of random types
-                        pcount = random.randint(0,2)
-                        if pcount > 0:
-                            types = ['strength','intelligence','dexterity']
-                            room.potions = {}
-                            for _ in range(pcount):
-                                t = random.choice(types)
-                                room.potions[t] = room.potions.get(t, 0) + 1
-                        # some chests may be locked (if not already set)
-                        if not getattr(room, 'locked', False) and random.random() < 0.3:
-                            room.locked = True
-                            room.lock_level = random.randint(1,3)
-        for _ in range(len(treasures)):
-            level, x, y = self.get_random_empty_room(castlemap)
-            castlemap[level][x][y].treasure = treasures.pop()
-        return castlemap
 
     def makeplayer(self, races, weapons, armors, test_arg=None):
         # Set up player dictionary with default values
@@ -1131,6 +1273,9 @@ class WizardsCastle(object):
             'blind': False,
             'OrbOfZot': False,
             'RuneStaff': False,
+            'vendors_angry': False,  # set for good once you attack any vendor
+            'curses': [],            # curses that have latched on (see CURSE_WARDS)
+            'regen': 0,              # moves since your last natural HP recovery
             'food': [],
             'Treasures': [],
             'potions': {'strength': 0, 'intelligence': 0, 'dexterity': 0},
@@ -1205,82 +1350,9 @@ class WizardsCastle(object):
                 print('\n** THAT WAS INCORRECT. PLEASE TYPE S, I, OR D.\n')
                 continue
 
-        # Buy gear - simple starting shop
-        prices = {
-            'ARMOR': {'PLATE':30, 'CHAINMAIL':20, 'LEATHER':10, 'NO ARMOR':0},
-            'WEAPON': {'SWORD':30, 'MACE':20, 'DAGGER':10, 'HANDS':0},
-            'LAMP': 20,
-            'FLARE': 1
-        }
-
-        print(f"YOU HAVE {playerone['gold']} GOLD. YOU MAY BUY ARMOR, WEAPONS, A LAMP, OR FLARES.")
-        shop_cmds = ['ARMOR','WEAPON','LAMP','FLARE','DONE']
-        while True:
-            try:
-                cmd = self.test_input("BUY (ARMOR/WEAPON/LAMP/FLARE) OR DONE: ", shop_cmds, test_arg)
-            except ValueError:
-                print('PLEASE ENTER ARMOR, WEAPON, LAMP, FLARE, OR DONE.')
-                continue
-            if cmd == 'DONE':
-                break
-            if cmd == 'ARMOR':
-                choices = list(prices['ARMOR'].keys())
-                print('ARMOR OPTIONS: ' + ', '.join(choices))
-                while True:
-                    try:
-                        a = self.test_input('CHOOSE ARMOR: ', choices, test_arg)
-                        cost = prices['ARMOR'][a]
-                        if cost > playerone['gold']:
-                            print('YOU CANNOT AFFORD THAT ARMOR.')
-                        else:
-                            playerone['armortype'] = a
-                            playerone['armor'] = a
-                            playerone['gold'] -= cost
-                            playerone['armorhealth'] = max(1, cost // 10)
-                            print(f'BOUGHT {a} FOR {cost} GOLD.')
-                            break
-                    except ValueError:
-                        print('INVALID CHOICE.')
-                        continue
-            if cmd == 'WEAPON':
-                choices = list(prices['WEAPON'].keys())
-                print('WEAPON OPTIONS: ' + ', '.join(choices))
-                while True:
-                    try:
-                        w = self.test_input('CHOOSE WEAPON: ', choices, test_arg)
-                        cost = prices['WEAPON'][w]
-                        if cost > playerone['gold']:
-                            print('YOU CANNOT AFFORD THAT WEAPON.')
-                        else:
-                            playerone['weapon'] = w
-                            playerone['weapondamage'] = 1 + (cost // 10)
-                            playerone['gold'] -= cost
-                            print(f'BOUGHT {w} FOR {cost} GOLD.')
-                            break
-                    except ValueError:
-                        print('INVALID CHOICE.')
-                        continue
-            if cmd == 'LAMP':
-                if playerone['gold'] >= prices['LAMP']:
-                    playerone['gold'] -= prices['LAMP']
-                    playerone['haslamp'] = True
-                    print('BOUGHT A LAMP.')
-                else:
-                    print('YOU CANNOT AFFORD A LAMP.')
-            if cmd == 'FLARE':
-                try:
-                    amt_str = self.test_input('HOW MANY FLARES? ', None, test_arg)
-                    amount = int(amt_str) if amt_str else 0
-                except Exception:
-                    print('INVALID NUMBER.')
-                    continue
-                cost = amount * prices['FLARE']
-                if cost > playerone['gold']:
-                    print('YOU CANNOT AFFORD THAT MANY FLARES.')
-                else:
-                    playerone['flares'] += amount
-                    playerone['gold'] -= cost
-                    print(f'BOUGHT {amount} FLARES FOR {cost} GOLD.')
+        # Buy gear at the outfitter by the castle gate
+        print("YOU MAY BUY ARMOR, WEAPONS, A LAMP, OR FLARES BEFORE YOU GO IN.")
+        self.run_shop(playerone, START_PRICES, test_arg=test_arg)
 
         # finalize HP based on strength
         playerone['max_hp'] = 8 + max(0, playerone['str'] - 10)
@@ -1306,6 +1378,15 @@ class WizardsCastle(object):
             print('STATUS: You are BLIND.')
         if player.get('bookstuck'):
             print('STATUS: Your weapon is stuck and you cannot draw it.')
+        for curse in player.get('curses', []):
+            ward = CURSE_WARDS[curse]
+            if self.curse_active(player, curse):
+                state = 'ACTIVE'
+            elif ward in player.get('Treasures', []):
+                state = f'held at bay by your {ward}'
+            else:
+                state = 'held at bay by the power you carry'
+            print(f'CURSE: {curse} ({state})')
         # show timed movement-based effects
         te = player.get('timed_effects', {})
         if te:
@@ -1358,13 +1439,6 @@ class WizardsCastle(object):
         if player.get('haslamp'):
             print('\n...AND A LAMP.')
 
-    def genrand(self, low, high):
-        # Always skip the exit!
-        index = random.randint(low, high)
-        while index == 4:
-            index = random.randint(low, high)
-        return index
-    
     def atmosphere(self, player, monsters):
         effects = [
             'A SCREAM!',
@@ -1410,319 +1484,421 @@ class WizardsCastle(object):
             '''
         )
 
-    def vendor_interaction(self, player, test_arg=None):
-        """Simple vendor/shop interaction. Sells armor, weapons, lamp, and flares."""
-        prices = {
-            'ARMOR': {'PLATE':30, 'CHAINMAIL':20, 'LEATHER':10, 'NO ARMOR':0},
-            'WEAPON': {'SWORD':30, 'MACE':20, 'DAGGER':10, 'HANDS':0},
-            'LAMP': 20,
-            'FLARE': 1
-        }
-        print('A vendor greets you. You may BUY or QUIT.')
-        # vendor has some potions randomly in stock
-        potion_types = ['strength','intelligence','dexterity']
-        vendor_potions = {}
-        for _ in range(random.randint(0,3)):
-            t = random.choice(potion_types)
-            vendor_potions[t] = vendor_potions.get(t, 0) + 1
-        cmds = ['ARMOR','WEAPON','LAMP','FLARE','POTION','QUIT']
+    def vendor_interaction(self, player, room=None, test_arg=None):
+        """Trade with a vendor. His potion stock is kept on the room, so it doesn't refill between visits."""
+        if room is not None and room.stock is None:
+            room.stock = {}
+            for _ in range(random.randint(0, 3)):
+                t = random.choice(['strength', 'intelligence', 'dexterity'])
+                room.stock[t] = room.stock.get(t, 0) + 1
+        stock = room.stock if room is not None else {}
+        self.sell_treasures(player, test_arg=test_arg)
+        print('THE VENDOR SPREADS OUT HIS WARES.')
+        self.run_shop(player, VENDOR_PRICES, potion_stock=stock, done_word='QUIT', test_arg=test_arg)
+        print('The vendor nods and goes back to his wares.')
+
+    def sell_treasures(self, player, test_arg=None):
+        """The vendor makes an offer for each treasure you carry, as in the original.
+        Offers are random (1..rank x TREASURE_PRICE_STEP) and re-rolled every visit.
+        Selling a treasure also gives up whatever protection it was giving you."""
+        owned = [t for t in TREASURES if t in player.get('Treasures', [])]
+        for t in owned:
+            offer = random.randint(1, (TREASURES.index(t) + 1) * TREASURE_PRICE_STEP)
+            while True:
+                try:
+                    answer = self.test_input(f'DO YOU WANT TO SELL THE {t} FOR {offer} GP? (Y/N) ', ['Y', 'N'], test_arg)
+                    break
+                except ValueError:
+                    print('** PLEASE ANSWER YES OR NO')
+            if answer == 'Y':
+                player['Treasures'].remove(t)
+                player['gold'] += offer
+                print(f'SOLD. THE VENDOR TUCKS THE {t} AWAY.')
+
+    def run_shop(self, player, prices, potion_stock=None, done_word='DONE', test_arg=None):
+        """Buy armor, weapons, a lamp, flares and (if potion_stock is given) potions.
+        Used both by the outfitter at the castle gate and by vendors inside."""
+        items = ['ARMOR', 'WEAPON', 'LAMP', 'FLARE'] + (['POTION'] if potion_stock is not None else [])
         while True:
+            print(f"YOU HAVE {player['gold']} GOLD PIECES.")
             try:
-                cmd = self.test_input('WHAT DO YOU WANT TO BUY (ARMOR/WEAPON/LAMP/FLARE/POTION) OR QUIT: ', cmds, test_arg)
+                cmd = self.test_input(f"BUY ({'/'.join(items)}) OR {done_word}: ", items + [done_word], test_arg)
             except ValueError:
-                print('Please choose ARMOR, WEAPON, LAMP, FLARE, POTION or QUIT.')
+                print(f"** PLEASE ENTER {', '.join(items)} OR {done_word}.")
                 continue
-            if cmd == 'QUIT':
-                print('The vendor nods and goes back to his wares.')
-                break
-            if cmd == 'ARMOR':
-                choices = list(prices['ARMOR'].keys())
-                print('ARMOR OPTIONS: ' + ', '.join(choices))
+            if cmd is None or cmd == done_word:
+                return
+
+            if cmd in ('ARMOR', 'WEAPON'):
+                table = prices[cmd]
+                print(f'{cmd} FOR SALE: ' + ', '.join(f'{k} ({v} GP)' for k, v in table.items()))
                 try:
-                    a = self.test_input('CHOOSE ARMOR: ', choices, test_arg)
+                    item = self.test_input(f'WHICH {cmd}? ', list(table), test_arg)
                 except ValueError:
-                    print('Invalid armor choice.')
+                    print("** I DON'T SELL THAT.")
                     continue
-                cost = prices['ARMOR'][a]
+                if item is None:
+                    continue
+                cost = table[item]
                 if cost > player['gold']:
-                    print('You cannot afford that armor.')
+                    print("** YOU CAN'T AFFORD THAT.")
                     continue
-                player['armortype'] = a
-                player['armor'] = a
+                if cmd == 'ARMOR':
+                    full = ARMOR_REDUCTION[item] * ARMOR_DURABILITY
+                    if player.get('armor') == item and player.get('armorhealth', 0) >= full:
+                        print(f"** YOU'RE ALREADY WEARING {item} IN PERFECT CONDITION.")
+                        continue
+                    player['armor'] = player['armortype'] = item
+                    player['armorhealth'] = full
+                else:
+                    if player.get('weapon') == item:
+                        print(f'** YOU ALREADY HAVE A {item}.')
+                        continue
+                    player['weapon'] = item
+                    player['weapondamage'] = WEAPON_DAMAGE[item]
                 player['gold'] -= cost
-                player['armorhealth'] = max(1, cost // 10)
-                print(f'Bought {a} for {cost} gold.')
-            if cmd == 'WEAPON':
-                choices = list(prices['WEAPON'].keys())
-                print('WEAPON OPTIONS: ' + ', '.join(choices))
-                try:
-                    w = self.test_input('CHOOSE WEAPON: ', choices, test_arg)
-                except ValueError:
-                    print('Invalid weapon choice.')
-                    continue
-                cost = prices['WEAPON'][w]
-                if cost > player['gold']:
-                    print('You cannot afford that weapon.')
-                    continue
-                player['weapon'] = w
-                player['weapondamage'] = 1 + (cost // 10)
-                player['gold'] -= cost
-                print(f'Bought {w} for {cost} gold.')
-            if cmd == 'LAMP':
-                if player['gold'] >= prices['LAMP']:
+                print(f'BOUGHT {item} FOR {cost} GP.')
+
+            elif cmd == 'LAMP':
+                if player.get('haslamp'):
+                    print('** YOU ALREADY HAVE A LAMP.')
+                elif player['gold'] < prices['LAMP']:
+                    print("** YOU CAN'T AFFORD A LAMP.")
+                else:
                     player['gold'] -= prices['LAMP']
                     player['haslamp'] = True
-                    print('Bought a lamp.')
-                else:
-                    print('You cannot afford a lamp.')
-            if cmd == 'POTION':
-                if not vendor_potions:
-                    print('Sorry, I have no potions right now.')
+                    print(f"BOUGHT A LAMP FOR {prices['LAMP']} GP.")
+
+            elif cmd == 'FLARE':
+                each = prices['FLARE']
+                try:
+                    amount = int(self.test_input(f'HOW MANY FLARES ({each} GP EACH)? ', None, test_arg) or 0)
+                except (ValueError, TypeError):
+                    print('** THAT ISN\'T A NUMBER.')
                     continue
-                print('Vendor potions: ' + ', '.join([f"{k}:{v}" for k,v in vendor_potions.items()]))
-                p = self.test_input('Which potion do you want? ', None, test_arg)
-                if p:
-                    p = p.strip().lower()
-                else:
-                    p = ''
-                if p not in vendor_potions or vendor_potions[p] <= 0:
-                    print('I do not have that potion.')
+                if amount < 0:
+                    print("** VERY FUNNY. I DON'T BUY FLARES.")
                     continue
-                price = 10
+                if amount * each > player['gold']:
+                    print(f"** YOU CAN ONLY AFFORD {player['gold'] // each} FLARES.")
+                    continue
+                if amount:
+                    player['flares'] = player.get('flares', 0) + amount
+                    player['gold'] -= amount * each
+                    print(f'BOUGHT {amount} FLARES FOR {amount * each} GP.')
+
+            elif cmd == 'POTION':
+                avail = {k: v for k, v in potion_stock.items() if v > 0}
+                if not avail:
+                    print("SORRY, I'M OUT OF POTIONS.")
+                    continue
+                price = prices['POTION']
+                print(f'POTIONS FOR SALE ({price} GP EACH): ' + ', '.join(f'{k.upper()} x{v}' for k, v in avail.items()))
+                p = (self.test_input('WHICH POTION? ', None, test_arg) or '').strip().lower()
+                # accept the full name or just its first letter(s)
+                p = next((k for k in avail if p and k.startswith(p)), None)
+                if p is None:
+                    print("** I DON'T HAVE THAT POTION.")
+                    continue
                 if player['gold'] < price:
-                    print('You cannot afford that potion.')
+                    print("** YOU CAN'T AFFORD THAT POTION.")
                     continue
-                vendor_potions[p] -= 1
+                potion_stock[p] -= 1
                 player['potions'][p] = player['potions'].get(p, 0) + 1
                 player['gold'] -= price
-                print(f'Bought a {p} potion for {price} gold.')
-            if cmd == 'FLARE':
-                try:
-                    amt_str = self.test_input('How many flares? ', None, test_arg)
-                    amount = int(amt_str) if amt_str else 0
-                except Exception:
-                    print('Invalid number.')
-                    continue
-                cost = amount * prices['FLARE']
-                if cost > player['gold']:
-                    print('You cannot afford that many flares.')
-                else:
-                    player['flares'] += amount
-                    player['gold'] -= cost
-                    print(f'Bought {amount} flares for {cost} gold.')
+                print(f'BOUGHT A {p.upper()} POTION FOR {price} GP.')
+
+    def armor_absorb(self, player, raw, source='blow'):
+        """Let the player's armor soak up a hit. Returns the damage that gets through.
+        Armor loses health equal to what it absorbed, and is destroyed at 0."""
+        armor = player.get('armor', 'NO ARMOR')
+        protection = ARMOR_REDUCTION.get(armor, 0)
+        if protection == 0 or raw <= 0:
+            return max(0, raw)
+        absorbed = min(raw, protection)
+        player['armorhealth'] = player.get('armorhealth', 0) - absorbed
+        if player['armorhealth'] <= 0:
+            print(f'YOUR {armor} IS DESTROYED BY THE {source.upper()}!')
+            player['armor'] = 'NO ARMOR'
+            player['armortype'] = 'NO ARMOR'
+            player['armorhealth'] = 0
+        return raw - absorbed
 
     def combat(self, player, monster_name, room=None, test_arg=None):
-        """Run a simple turn-based combat between player and a monster.
-        Returns True if player survives, False on death.
+        """Run a turn-based combat between player and a monster.
+        Returns True if the player survives (won or ran away), False on death.
+        The caller can tell a win from an escape: a win clears room.monster.
         """
-        # Ensure player has hp
-        if 'hp' not in player:
-            player['max_hp'] = 8 + max(0, player.get('str', 10) - 10)
-            player['hp'] = player['max_hp']
+        mt = MONSTERS.get(monster_name, DEFAULT_MONSTER)
+        traits = mt.traits
+        m_hp = mt.hp
+        print(f"YOU'RE FACING A {monster_name}!")
+        if mt.intro:
+            print(mt.intro)
 
-        # Basic monster stats table
-        monster_stats = {
-            'KOBOLD': {'hp':6, 'dmg':2, 'gold':5},
-            'ORC': {'hp':8, 'dmg':3, 'gold':10},
-            'WOLF': {'hp':6, 'dmg':2, 'gold':8},
-            'GOBLIN': {'hp':6, 'dmg':2, 'gold':6},
-            'OGRE': {'hp':12, 'dmg':4, 'gold':25},
-            'TROLL': {'hp':14, 'dmg':5, 'gold':30},
-            'BEAR': {'hp':10, 'dmg':4, 'gold':20},
-            'MINOTAUR': {'hp':12, 'dmg':4, 'gold':40},
-            'GARGOYLE': {'hp':16, 'dmg':5, 'gold':80},
-            'CHIMERA': {'hp':18, 'dmg':6, 'gold':120},
-            'BALROG': {'hp':22, 'dmg':7, 'gold':300},
-            'DRAGON': {'hp':28, 'dmg':9, 'gold':500},
-        }
+        # Potion buffs drunk during this fight; cleared when the fight ends, however it ends.
+        player['temp_buffs'] = {}
+        player.setdefault('mana', player.get('int', 10))
+        entangled = 0           # rounds of Web left on the monster
+        burned = False          # hit by a Fireball since its last turn (stops regeneration)
+        relentless_used = False
+        swigged = False         # potion swig used
+        web_dc = 0              # save DC of the web currently holding it
 
-        if monster_name not in monster_stats:
-            stats = {'hp':8, 'dmg':3, 'gold':10}
-        else:
-            stats = monster_stats[monster_name].copy()
+        def monster_saves(score, dc):
+            """The monster's saving throw: d20 + ability modifier, against your spell's DC."""
+            mode = ADVANTAGE if 'magic resistant' in traits else NORMAL
+            return roll_d20(mode) + ability_mod(score) >= dc
 
-        m_hp = stats['hp']
-        print(f'A {monster_name} appears!')
+        def buff(stat):
+            return player['temp_buffs'].get(stat, 0)
 
-        # temporary buffs applied during combat
-        player.setdefault('temp_buffs', {})
+        def player_dex():
+            return player.get('dex', 10) + buff('dex')
 
-        # Track temporary monster status (entangled duration etc.)
-        monster_status = {'entangled': 0}
-        while m_hp > 0 and player['hp'] > 0:
-            # Combat status line
-            print(f'HP {player.get("hp",0)}/{player.get("max_hp",0)}  MANA {player.get("mana",0)}/{player.get("max_mana",0)}  ENEMY HP {m_hp}')
-            # Player choice
-            try:
-                choice = self.test_input('F)ight, R)un, U)se item, or S)pell? ', ['F','R','U','S'], test_arg)
-                if choice:
-                    choice = choice.strip().upper()
+        def player_died():
+            print('YOU HAVE DIED!')
+            return False
+
+        def monster_turn(opening=False):
+            """The monster acts: regenerate, struggle against a web, breathe fire, or attack."""
+            nonlocal m_hp, entangled, burned, swigged
+            if 'regenerates' in traits and m_hp < mt.hp:
+                if burned:
+                    print(f"The {monster_name}'s burns smoke and will not close!")
                 else:
-                    choice = 'F'
-            except Exception:
-                choice = 'F'
-            if choice == 'R':
-                # run chance based on dex
-                roll = random.randint(1, 20) + (player.get('dex', 10) - 10)
-                if roll >= 10:
-                    print('You escape successfully!')
-                    return True
-                else:
-                    print('You fail to escape!')
-            if choice == 'U':
-                used = self.use_consumable(player, in_combat=True, test_arg=test_arg)
-                if used:
-                    # continue to monster turn
-                    skip_attack = True
-                else:
-                    print('You fumble and lose your chance to act.')
-                    # allow monster to attack below
-                    skip_attack = True
-            else:
-                skip_attack = False
+                    healed = min(3, mt.hp - m_hp)
+                    m_hp += healed
+                    print(f"The {monster_name}'s wounds knit closed before your eyes! (+{healed} HP)")
+            burned = False
 
-            # Spells
-            if choice == 'S':
-                # Spell selection
-                spells = {'W':'WEB', 'F':'FIREBALL', 'D':'DEATHSPELL'}
-                try:
-                    sc = self.test_input('Choose spell W)eb (1 mana), F)ireball (3 mana), D)eathspell (15 mana): ', ['W','F','D'], test_arg)
-                except Exception:
-                    sc = None
-                if not sc:
-                    print('You fail to cast anything.')
-                    skip_attack = True
+            if entangled > 0:
+                # Each turn it tries to tear free: STR save against the DC the web was cast at
+                if monster_saves(mt.strength, web_dc):
+                    print(f'The {monster_name} tears free of the web!')
+                    entangled = 0
                 else:
-                    sc = sc.strip().upper()
-                    # Ensure mana exists
-                    player.setdefault('mana', player.get('int', 10))
-                    if sc == 'W':
-                        cost = 1
-                        if player['mana'] < cost:
-                            print('Not enough mana for Web.')
-                            skip_attack = True
-                        else:
-                            player['mana'] -= cost
-                            monster_status['entangled'] = 3
-                            print('You cast Web! The enemy is entangled for up to 3 turns.')
-                            skip_attack = True
-                    elif sc == 'F':
-                        cost = 3
-                        if player['mana'] < cost:
-                            print('Not enough mana for Fireball.')
-                            skip_attack = True
-                        else:
-                            player['mana'] -= cost
-                            # 2d6 base
-                            base = random.randint(1,6) + random.randint(1,6)
-                            extra_d6 = max(0, player.get('int',10) - 15)
-                            extra = sum(random.randint(1,6) for _ in range(extra_d6)) if extra_d6 > 0 else 0
-                            dmg = base + extra
-                            m_hp -= dmg
-                            print(f'You hurl a Fireball for {dmg} damage! (monster hp {max(0,m_hp)})')
-                            # 25% chance of harming the player (saving throw 50% to avoid)
-                            if random.random() < 0.25:
-                                if random.random() < 0.5:
-                                    print('You narrowly avoid the blast.')
-                                else:
-                                    pdmg = max(1, dmg // 2)
-                                    player['hp'] -= pdmg
-                                    print(f'The Fireball backlashes and hits you for {pdmg} damage!')
-                            skip_attack = True
-                    elif sc == 'D':
-                        cost = 15
-                        if player['mana'] < cost:
-                            print('Not enough mana for Deathspell.')
-                            skip_attack = True
-                        else:
-                            player['mana'] -= cost
-                            # compute backfire chance
-                            pi = player.get('int', 10)
-                            if pi >= 15:
-                                chance = 0.20 - 0.05 * (pi - 15)
-                            else:
-                                chance = 0.20 + 0.10 * (15 - pi)
-                            chance = max(0.0, min(1.0, chance))
-                            if random.random() < chance:
-                                print('THE DEATHSPELL MISFIRES AND CONSUMES YOU!')
-                                player['hp'] = 0
-                                return False
-                            else:
-                                print('You utter the Deathspell... the enemy collapses!')
-                                m_hp = 0
-                            skip_attack = True
-
-            # Player attacks (strength and temporary buff affect damage)
-            if skip_attack:
-                # skip physical attack this round
-                pass
-            else:
-                str_buff = player.get('temp_buffs', {}).get('str', 0)
-                dex_buff = player.get('temp_buffs', {}).get('dex', 0)
-                attack_base = max(1, player.get('weapondamage', 1))
-                if player.get('bookstuck', False):
-                    print('Your weapon is stuck; you fight with your fists!')
-                    attack_base = 1
-                player_attack = random.randint(1, attack_base) + max(0, (player.get('str', 10) + str_buff - 10)//2) + (dex_buff//2)
-                if player.get('blind', False):
-                    print('You swing blindly! Your attack is clumsy.')
-                    player_attack = max(1, player_attack - 2)
-                m_hp -= player_attack
-            print(f'You hit the {monster_name} for {player_attack} damage (monster hp {max(0,m_hp)}).')
-
-            if m_hp <= 0:
-                print(f'You defeated the {monster_name}!')
-                # loot
-                gained = stats.get('gold', 0) + room.gold if room and getattr(room, 'gold', 0) else stats.get('gold', 0)
-                player['gold'] += gained
-                print(f'You gain {gained} gold.')
-                # collect treasure if present
-                if room and getattr(room, 'treasure', ''):
-                    t = room.treasure
-                    player['Treasures'].append(t)
-                    print(f'You picked up: {t}')
-                    room.treasure = ''
-                    self.apply_treasure_effects(player, t)
-                # clear monster from room if provided
-                if room:
-                    room.monster = ''
-                return True
-
-            # Monster attacks
-            # If entangled by Web, possibly skip attack or save
-            if monster_status.get('entangled', 0) > 0:
-                # 50% chance to break free each monster turn
-                if random.random() < 0.5:
-                    print(f'The {monster_name} struggles free of the web!')
-                    monster_status['entangled'] = 0
-                    # continue to attack normally
-                else:
-                    monster_status['entangled'] = max(0, monster_status.get('entangled', 0) - 1)
+                    entangled -= 1
                     print(f'The {monster_name} is entangled and cannot attack this turn!')
-                    continue
-            # monster damage can vary; include random roll
-            raw = random.randint(1, stats['dmg']) + random.randint(0,2)
-            # armor reduction
-            armor = player.get('armor', 'NO ARMOR')
-            armor_reduce = ARMOR_REDUCTION.get(armor, 0)
-            dmg = max(0, raw - armor_reduce)
-            player['hp'] -= dmg
-            print(f'The {monster_name} hits you for {dmg} damage (you have {max(0,player["hp"])} hp left).')
-            # degrade armor if it absorbed damage
-            if armor != 'NO ARMOR' and dmg > 0:
-                player['armorhealth'] = player.get('armorhealth', 1) - 1
-                if player['armorhealth'] <= 0:
-                    print(f'Your {armor} is destroyed!')
-                    player['armor'] = 'NO ARMOR'
-                    player['armortype'] = 'NO ARMOR'
+                    return
 
-            if player['hp'] <= 0:
-                print('YOU HAVE DIED!')
-                # simple end: exit the program
+            if 'potion swig' in traits and not swigged and m_hp <= mt.hp // 2:
+                swigged = True
+                healed = min(mt.hp - m_hp, random.randint(1, 6) + random.randint(1, 6))
+                m_hp += healed
+                print(f'The {monster_name} steps back, gulps down a potion from his stock, and grins. (+{healed} HP)')
+                return
+
+            if mt.breath and random.random() < 1/3:
+                dice, dc = mt.breath
+                dmg = sum(random.randint(1, 6) for _ in range(dice))
+                print(f'The {monster_name} rears back and BREATHES FIRE!')
+                # Dexterity saving throw for half damage; armor doesn't help against flame
+                if roll_d20() + ability_mod(player_dex()) >= dc:
+                    dmg //= 2
+                    print('You throw yourself aside and only some of the flames catch you.')
+                player['hp'] -= dmg
+                print(f'You are burned for {dmg} damage (you have {max(0,player["hp"])} hp left).')
+                return
+
+            defense = 10 + ability_mod(player_dex())
+            for n in range(mt.attacks):
+                # A blind player can't see blows coming: the monster attacks with advantage
+                roll = roll_d20(ADVANTAGE if player.get('blind') else NORMAL)
+                if roll == 1 or (roll != 20 and roll + mt.to_hit < defense):
+                    print(random.choice([f'The {monster_name} misses!',
+                                         f'You dodge the {monster_name}\'s attack!',
+                                         f'The {monster_name}\'s blow glances off harmlessly.']))
+                    continue
+                raw = random.randint(1, mt.dmg) + random.randint(0, 2)
+                if roll == 20:
+                    raw += random.randint(1, mt.dmg)
+                    print('A CRITICAL HIT!')
+                if opening and n == 0 and 'charge' in traits:
+                    raw += random.randint(1, 6)
+                    print(f'The {monster_name} lowers its head and CHARGES!')
+                armor = player.get('armor', 'NO ARMOR')
+                dmg = self.armor_absorb(player, raw)
+                player['hp'] -= dmg
+                if dmg == 0:
+                    print(f'The {monster_name} hits you, but your {armor} takes the whole blow!')
+                else:
+                    print(f'The {monster_name} hits you for {dmg} damage (you have {max(0,player["hp"])} hp left).')
+                if player['hp'] <= 0:
+                    return
+
+        try:
+            # ---- Initiative: d20 + DEX modifier each; ties go to the higher DEX, then to you ----
+            # Blind or lethargic, you're slow to react
+            sluggish = player.get('blind') or self.curse_active(player, 'LETHARGY')
+            p_init = roll_d20(DISADVANTAGE if sluggish else NORMAL) + ability_mod(player_dex())
+            m_mode = ADVANTAGE if 'quick' in traits else DISADVANTAGE if 'slow' in traits else NORMAL
+            m_init = roll_d20(m_mode) + ability_mod(mt.dex)
+            monster_first = m_init > p_init or (m_init == p_init and mt.dex > player_dex())
+            print(f'INITIATIVE: YOU {p_init}, THE {monster_name} {m_init}.')
+            if monster_first:
+                print(f'The {monster_name} strikes first!')
+                monster_turn(opening=True)
+                if player['hp'] <= 0:
+                    return player_died()
+            else:
+                print('You act first!')
+
+            while True:
+                print(f'HP {player["hp"]}/{player.get("max_hp",0)}  MANA {player["mana"]}/{player.get("max_mana",0)}  ENEMY HP {m_hp}')
+
+                # ---- Player's turn ----
                 try:
-                    sys.exit(0)
-                except SystemExit:
-                    return False
+                    choice = self.test_input('F)ight, R)un, U)se item, or S)pell? ', ['F','R','U','S'], test_arg) or 'F'
+                except ValueError:
+                    print('** CHOOSE F, R, U OR S.')
+                    continue
+
+                slain_outright = False
+                if choice == 'R':
+                    # Beat 10 + the monster's DEX modifier; pursuers make it harder
+                    roll = roll_d20(DISADVANTAGE if 'pursuer' in traits else NORMAL) + (player_dex() - 10)
+                    if roll >= 10 + ability_mod(mt.dex):
+                        print('You escape successfully!')
+                        return True
+                    print('You fail to escape!' if 'pursuer' not in traits
+                          else f'You run, but the {monster_name} cuts you off!')
+
+                elif choice == 'U':
+                    if not self.use_consumable(player, in_combat=True, test_arg=test_arg):
+                        print('You fumble and lose your chance to act.')
+
+                elif choice == 'S':
+                    try:
+                        sc = self.test_input('Choose spell W)eb (1 mana), F)ireball (3 mana), D)eathspell (15 mana): ',
+                                             ['W','F','D'], test_arg)
+                    except ValueError:
+                        print('** CHOOSE W, F OR D.')
+                        continue
+                    eff_int = player.get('int', 10) + buff('int')
+                    # Spell save DC (as in 5e): 8 + proficiency + your INT modifier.
+                    # The monster rolls d20 + the matching ability modifier and resists if it reaches it.
+                    spell_dc = 8 + PROFICIENCY + ability_mod(eff_int)
+                    cost = {'W': 1, 'F': 3, 'D': 15}.get(sc)
+                    if cost is None:
+                        print('You fail to cast anything.')
+                    elif player['mana'] < cost:
+                        print('You reach for the magic, but your mana is spent. You lose your chance to act.')
+                    elif sc == 'W':
+                        player['mana'] -= cost
+                        print('You cast Web! Sticky strands fill the room.')
+                        if monster_saves(mt.dex, spell_dc):
+                            print(f'The {monster_name} leaps clear of the web!')
+                        else:
+                            entangled = 3
+                            web_dc = spell_dc
+                            print(f'The {monster_name} is caught fast in the web!')
+                    elif sc == 'F':
+                        player['mana'] -= cost
+                        # 2d6, plus 1d6 per point of intelligence over 15
+                        rolled = sum(random.randint(1, 6) for _ in range(2 + max(0, eff_int - 15)))
+                        dmg = rolled
+                        print('You hurl a Fireball!')
+                        if monster_saves(mt.dex, spell_dc):
+                            dmg //= 2
+                            print(f'The {monster_name} twists aside from the worst of the blast.')
+                        if 'fire resistant' in traits:
+                            dmg //= 2
+                            print(f'The {monster_name} shrugs off much of the flame.')
+                        m_hp -= dmg
+                        burned = True
+                        print(f'The Fireball burns the {monster_name} for {dmg} damage! (monster hp {max(0,m_hp)})')
+                        # 25% chance of the blast reaching you; your own DEX save for half
+                        if random.random() < 0.25:
+                            print('The fireball blooms wider than you meant it to!')
+                            pdmg = max(1, rolled // 2)
+                            if roll_d20() + ability_mod(player_dex()) >= spell_dc:
+                                pdmg //= 2
+                                print('You dive aside and the backlash only singes you.')
+                            if pdmg:
+                                player['hp'] -= pdmg
+                                print(f'The Fireball backlashes and hits you for {pdmg} damage!')
+                    elif sc == 'D':
+                        player['mana'] -= cost
+                        # backfire chance: 20% at INT 15, worse below, better above
+                        if eff_int >= 15:
+                            chance = 0.20 - 0.05 * (eff_int - 15)
+                        else:
+                            chance = 0.20 + 0.10 * (15 - eff_int)
+                        if random.random() < max(0.0, min(1.0, chance)):
+                            print('THE DEATHSPELL MISFIRES AND CONSUMES YOU!')
+                            player['hp'] = 0
+                        elif monster_saves(mt.constitution, spell_dc):
+                            # A tough enough creature clings to life, but the spell still tears at it
+                            dmg = sum(random.randint(1, 6) for _ in range(3))
+                            m_hp -= dmg
+                            print(f'You utter the Deathspell... the {monster_name} shudders but endures! '
+                                  f'({dmg} damage, monster hp {max(0,m_hp)})')
+                        else:
+                            print('You utter the Deathspell... the enemy collapses!')
+                            m_hp = 0
+                            slain_outright = True
+
+                else:  # 'F'
+                    attack_base = max(1, player.get('weapondamage', 1))
+                    weapon = player.get('weapon', 'HANDS')
+                    if player.get('bookstuck', False):
+                        print('Your weapon is stuck; you fight with your fists!')
+                        attack_base = 1
+                        weapon = 'HANDS'
+                    # Attack and damage use STR, or DEX for a dagger if that's better (a "finesse" weapon)
+                    atk_mod = ability_mod(player.get('str', 10) + buff('str'))
+                    if weapon == 'DAGGER':
+                        atk_mod = max(atk_mod, ability_mod(player_dex()))
+                    # Roll to hit: d20 + proficiency + modifier must reach the monster's armor class.
+                    # Blind, you attack with disadvantage. A natural 20 always hits (double dice), a 1 always misses.
+                    if player.get('blind', False):
+                        print('You swing blindly!')
+                    roll = roll_d20(DISADVANTAGE if player.get('blind') else NORMAL)
+                    if roll == 1 or (roll != 20 and roll + PROFICIENCY + atk_mod < mt.ac):
+                        print(random.choice([f'You miss the {monster_name}!',
+                                             f'The {monster_name} twists away from your blow!',
+                                             f'Your blow glances off the {monster_name}.']))
+                    else:
+                        player_attack = random.randint(1, attack_base) + max(0, atk_mod)
+                        if roll == 20:
+                            player_attack += random.randint(1, attack_base)
+                            print('A CRITICAL HIT!')
+                        if 'stone skin' in traits:
+                            player_attack = max(0, player_attack - 2)
+                            print(f'Your blow skitters off the {monster_name}\'s stony hide.')
+                        m_hp -= player_attack
+                        print(f'You hit the {monster_name} for {player_attack} damage (monster hp {max(0,m_hp)}).')
+                        if 'fire aura' in traits:
+                            burn = random.randint(1, 4)
+                            player['hp'] -= burn
+                            print(f'Flames lick up your arm as you strike! You take {burn} damage.')
+
+                # Your own spell (or a burning foe) can kill you, even in the act of winning
+                if player['hp'] <= 0:
+                    return player_died()
+
+                if m_hp <= 0 and 'relentless' in traits and not relentless_used and not slain_outright:
+                    relentless_used = True
+                    m_hp = 1
+                    print(f'The {monster_name} staggers... but refuses to fall!')
+
+                if m_hp <= 0:
+                    print(f'You defeated the {monster_name}!')
+                    # The monster's own loot. Whatever else is in the room (gold, treasure,
+                    # a chest, the Runestaff) is collected by enter_room() afterwards.
+                    player['gold'] += mt.gold
+                    print(f'You gain {mt.gold} gold.')
+                    if room:
+                        room.monster = ''
+                    return True
+
+                # ---- Monster's turn ----
+                monster_turn()
+                if player['hp'] <= 0:
+                    return player_died()
+        finally:
+            player['temp_buffs'] = {}
 
     def displayhelp(self, player, test_arg=None):
         print(
@@ -1733,7 +1909,7 @@ class WizardsCastle(object):
 
             H/ELP     N/ORTH    S/OUTH    E/AST     W/EST     U/P
             D/OWN     DR/INK    M/AP      F/LARE    L/AMP     O/PEN
-            G/AZE     T/ELEPORT Q/UIT"
+            G/AZE     T/ELEPORT R/EST     Q/UIT
             
             THE CONTENTS OF ROOMS ARE AS FOLLOWS :
 
@@ -1742,13 +1918,16 @@ class WizardsCastle(object):
             G = GOLD PIECES     M = MONSTER         O = CRYSTAL ORB
             P = MAGIC POOL      S = SINKHOLE        T = TREASURE
             U = STAIRS UP       V = VENDOR          W = WARP/ORB
+            R = RATIONS (FOOD)  L = LAMP            X = ZOT'S TELEVISION
+            @ = YOU             ? = UNEXPLORED
 
             THE BENEFITS OF HAVING TREASURES ARE :
 
-            RUBY RED - AVOID LETHARGY     PALE PEARL - AVOID LEECH
-            GREEN GEM - AVOID FORGETTING  OPAL EYE - CURES BLINDNESS
-            BLUE FLAME - DISSOLVES BOOKS  NORN STONE - NO BENEFIT
-            PALANTIR - NO BENEFIT         SILMARIL - NO BENEFIT
+            RUBY RED  - AVOID LETHARGY AND CLUMSINESS
+            PALE PEARL - AVOID LEECH AND WEAKNESS
+            GREEN GEM - AVOID FORGETTING AND DULLNESS
+            OPAL EYE  - CURES BLINDNESS   BLUE FLAME - DISSOLVES BOOKS
+            NORN STONE, PALANTIR, SILMARIL - NO BENEFIT (BUT VENDORS PAY WELL)
             ********************************************************
             '''
         )
@@ -1867,10 +2046,63 @@ class WizardsCastle(object):
                 player.get('timed_effects', {}).pop('dex', None)
                 print('Your Ruby Red glows and restores your nimbleness!')
 
+    def curse_active(self, player, curse):
+        """A curse bites only if you have it, lack its ward treasure, and carry neither the Runestaff nor the Orb."""
+        return (curse in player.get('curses', ())
+                and CURSE_WARDS[curse] not in player.get('Treasures', ())
+                and not (player.get('RuneStaff') or player.get('OrbOfZot')))
+
+    def pass_turn(self, castlemap, playerpos, player):
+        """One move's worth of time: timed effects wear off, mana and HP recover, and curses bite."""
+        self.decrement_timed_effects(player)
+
+        # Natural recovery: 1 HP every HP_REGEN_MOVES moves, half as fast while lethargic
+        every = HP_REGEN_MOVES * (2 if self.curse_active(player, 'LETHARGY') else 1)
+        if player['hp'] < player.get('max_hp', 0):
+            player['regen'] = player.get('regen', 0) + 1
+            if player['regen'] >= every:
+                player['regen'] = 0
+                player['hp'] += 1
+        else:
+            player['regen'] = 0
+
+        # The curses work silently, as in the original
+        if self.curse_active(player, 'LEECH'):
+            player['gold'] = max(0, player.get('gold', 0) - random.randint(1, 5))
+        if self.curse_active(player, 'FORGETFULNESS'):
+            level = playerpos[0]
+            known = [(x, y) for x in range(SIZE) for y in range(SIZE)
+                     if castlemap[level][x][y].revealed and (level, x, y) != tuple(playerpos)]
+            if known:
+                x, y = random.choice(known)
+                castlemap[level][x][y].revealed = False
+
+    def rest(self, castlemap, playerpos, player, test_arg=None):
+        """R)EST: pass some time to recover HP, at the risk of a wandering monster finding you."""
+        if player['hp'] >= player.get('max_hp', 0):
+            print("** YOU AREN'T TIRED.")
+            return
+        room = self.get_room(castlemap, *playerpos)
+        if room.monster == 'VENDOR':
+            print('THE VENDOR KEEPS AN EYE ON THINGS WHILE YOU SLEEP.')
+        else:
+            print('YOU SETTLE DOWN IN A CORNER TO REST...')
+        for _ in range(REST_TURNS):
+            self.pass_turn(castlemap, playerpos, player)
+        if not room.monster and random.random() < REST_WANDERER_CHANCE:
+            name = self.pick_monster(playerpos[0])
+            print(f'A NOISE WAKES YOU! A WANDERING {name} HAS FOUND YOU!')
+            room.monster = name  # if you run, it stays here
+            self.combat(player, name, room, test_arg=test_arg)
+            if player['hp'] > 0 and room.monster:
+                self.flee(castlemap, playerpos, player, None, test_arg=test_arg)
+            return
+        healed = min(player['max_hp'] - player['hp'], max(2, player['max_hp'] // 4))
+        player['hp'] += healed
+        print(f"YOU WAKE REFRESHED. (+{healed} HP, now {player['hp']}/{player['max_hp']})")
+
     def decrement_timed_effects(self, player):
         """Called on player movement to reduce remaining timed effects and revert when they expire."""
-        if not player.get('timed_effects'):
-            return
         names = {'str':'strength','int':'intelligence','dex':'dexterity'}
         for stat in list(player.get('timed_effects', {}).keys()):
             player['timed_effects'][stat] -= 1
@@ -2033,17 +2265,6 @@ if __name__ == "__main__":
             if debug:
                 print('DEBUG mode enabled')
             wc = WizardsCastle(debug=debug)
-            monsters = ['KOBOLD', 'ORC', 'WOLF', 'GOBLIN', 'OGRE', 'TROLL', 'BEAR', 'MINOTAUR', 'GARGOYLE', 'CHIMERA',
-                        'BALROG', 'DRAGON', 'VENDOR']
-            treasures = ['RUBY RED', 'NORN STONE', 'PALE PEARL', 'OPAL EYE', 'GREEN GEM', 'BLUE FLAME', 'PALANTIR',
-                         'SILMARIL']
-            misc = ['POOL', 'CHEST', 'FLARES', 'WARP', 'CRYSTAL ORB', 'BOOK', 'LAMP']
-            food = ['SANDWICH', 'STEW', 'SOUP', 'BURGER', 'ROAST', 'FILET', 'TACO', 'PIE']
-
-            # mapsize historically was 513 when levels were 1-based; with 0-based levels use 512
-            mapsize = 512
-            sinkholes = 4
-
             # Parse optional seed argument: `--seed N` to make test reproducible
             seed = None
             if '--seed' in sys.argv:
@@ -2062,10 +2283,15 @@ if __name__ == "__main__":
                 random.seed(0)
                 print('Seeding RNG with 0 for deterministic test')
 
-            print('Initializing map...')
-            castlemap = wc.initmap(mapsize, sinkholes)
-            print('Populating map...')
-            wc.populatemap(castlemap, monsters.copy(), treasures.copy(), food.copy(), misc.copy())
+            castlemap = wc.build_castle()
+            if '--all-levels' in sys.argv:
+                # Show every floor fully revealed, to see what the generator made
+                wc.reveal_map(castlemap, True)
+                for level in range(LEVELS):
+                    print()
+                    wc.display(castlemap, playerpos=(level, *WizardsCastle.ENTRANCE[1:]) if level == 0
+                               else (level, -1, -1))
+                raise SystemExit
 
             # Entrance is level 0, row 0, col 4 in 0-based indexing
             playerpos = (0, 0, 4)

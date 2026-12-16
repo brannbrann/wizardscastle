@@ -56,7 +56,39 @@ During interactive play you can reveal or hide all rooms with the following comm
 
 These are useful for debugging or exploring the full map while experimenting.
 
-Next steps you might want:
-- Add a dedicated `--debug` logging facility (more levels).
-- Add unit tests around map initialization and placement.
-- Flesh out documentation for game commands and item behaviors.
+- To see every floor of a generated castle at once (spoilers!):
+
+```powershell
+python .\wizardscastle.py --test-display --all-levels --seed 42
+```
+
+Tests
+-----
+
+The tests use Python's built-in `unittest`, so there's nothing to install. From the `wizardscastle` directory:
+
+```powershell
+python -m unittest discover tests
+```
+
+They take a few seconds. Some of them play hundreds of quick fights to check the odds (dodge rates,
+spell saves and so on) come out as designed; the random seed is fixed, so results are repeatable.
+`pytest tests` works too, if you have pytest.
+
+Bots
+----
+
+`tests/bots.py` has two bots that play the real game by answering its prompts:
+
+- the **random bot** answers everything at random, which is good for shaking out crashes;
+- the **smart bot** plays to win: it lights rooms before entering, picks its fights, eats and rests,
+  shops, hunts the Runestaff, then teleports after the Orb. It only uses what a player could know.
+
+```powershell
+python tests\bots.py                          # 50 games of each character build, with a summary
+python tests\bots.py --games 200 --build mage # builds: fighter, dwarf, hobbit, mage
+python tests\bots.py --bot random --games 100
+python tests\bots.py --show 7 --build hobbit  # full transcript of one game
+```
+
+The summary gives win rates, how far the bot got, and what killed it: handy for tuning balance.
