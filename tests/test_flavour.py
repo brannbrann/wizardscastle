@@ -163,5 +163,22 @@ class FloorFlavourTest(GameTest):
             self.assertFalse(any(text in before for text in own), before)
 
 
+class InventoryTest(GameTest):
+    def test_status_lists_potions_and_food(self):
+        p = self.player(food=['TACO'])
+        p['potions'] = {'strength': 1, 'intelligence': 0, 'dexterity': 2}
+        out = self.quiet(self.g.displaystatus, p)
+        self.assertIn('Potions: STRENGTH x1, DEXTERITY x2', out)
+        self.assertIn('Food: TACO', out)
+
+    def test_strength_potion_raises_strength_and_max_hp(self):
+        p = self.player(str=12, hp=10, max_hp=16)
+        p['potions'] = {'strength': 1}
+        self.feed(['POTION', 'strength'])
+        self.quiet(self.g.use_consumable, p)
+        self.assertEqual((p['str'], p['max_hp'], p['hp'], p['potions']['strength']), (13, 17, 11, 0))
+        self.assertIn('STRENGTH = 13', self.quiet(self.g.displaystatus, p))
+
+
 if __name__ == '__main__':
     unittest.main()

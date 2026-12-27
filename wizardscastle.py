@@ -1519,7 +1519,11 @@ class WizardsCastle(object):
         print(f"STRENGTH = {player['str']} INTELLIGENCE = {player['int']} DEXTERITY = {player['dex']}")
         print(f"HP = {player.get('hp',0)}/{player.get('max_hp',0)}  MANA = {player.get('mana',0)}/{player.get('max_mana',0)}  FLARES = {player['flares']}  GOLD = {player['gold']}")
         print(f"WEAPON = {player['weapon']}  ARMOR = {player.get('armor','NO ARMOR')}")
-        print(f"Treasures: {player['Treasures']}")
+        print(f"Treasures: {', '.join(player['Treasures']) or 'None'}")
+        potions = [f'{k.upper()} x{v}' for k, v in player.get('potions', {}).items() if v > 0]
+        print('Potions: ' + (', '.join(potions) or 'None'))
+        print('Food: ' + (', '.join(player.get('food', [])) or 'None'))
+        print(f"Lamp: {'Yes' if player.get('haslamp') else 'No'}")
         if player.get('blind'):
             print('STATUS: You are BLIND.')
         if player.get('bookstuck'):
@@ -2132,7 +2136,9 @@ class WizardsCastle(object):
                         print('You feel stronger! (+2 STR this combat)')
                     else:
                         player['str'] += 1
-                        print('You feel permanently stronger (+1 STR).')
+                        player['max_hp'] = player.get('max_hp', 0) + 1   # max HP is STR + 4
+                        player['hp'] = player.get('hp', 0) + 1
+                        print(f"You feel permanently stronger (+1 STR, max HP now {player['max_hp']}).")
                 elif p == 'intelligence':
                     if in_combat:
                         player.setdefault('temp_buffs', {})
