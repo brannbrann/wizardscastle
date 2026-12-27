@@ -11,6 +11,12 @@ Quick usage (from the `wizardscastle` directory):
 python .\wizardscastle.py
 ```
 
+  Each game prints its seed at the start, e.g. `(GAME SEED: 182345)`. To play that castle again:
+
+```powershell
+python .\wizardscastle.py --seed 182345
+```
+
 - Run a smoke test that initializes and prints one level + the player's room (deterministic):
 
 ```powershell

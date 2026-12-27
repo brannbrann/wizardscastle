@@ -2459,5 +2459,17 @@ if __name__ == "__main__":
         debug = '--debug' in sys.argv
         if debug:
             print('DEBUG mode enabled')
+        # Every game has a seed, shown at the start: `--seed N` builds the same castle again
+        # (and, given the same answers, plays out exactly the same way)
+        seed = None
+        if '--seed' in sys.argv:
+            try:
+                seed = int(sys.argv[sys.argv.index('--seed') + 1])
+            except (IndexError, ValueError):
+                print('** --SEED NEEDS A NUMBER. PICKING ONE FOR YOU.')
+        if seed is None:
+            seed = random.SystemRandom().randrange(1, 1_000_000)
+        random.seed(seed)
+        print(f'(GAME SEED: {seed})')
         game = WizardsCastle(debug=debug)
         game.play()
