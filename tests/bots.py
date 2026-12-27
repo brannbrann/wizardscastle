@@ -277,7 +277,9 @@ class SmartBot(Bot):
 
     def huntable(self, node):
         room = self.room_at(*node)
-        return (room.revealed and room.monster and room.monster != 'VENDOR'
+        # Our own memory counts: the forgetfulness curse can hide a room we already saw
+        return ((room.revealed or node in self.seen or node in self.visited)
+                and room.monster and room.monster != 'VENDOR'
                 and self.fled[node] < 3 and node != tuple(self.g.playerpos))
 
     def teleport_to(self, node):

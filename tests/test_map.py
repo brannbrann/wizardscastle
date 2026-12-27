@@ -43,6 +43,13 @@ class MapGenerationTest(GameTest):
             self.assertEqual(sum(r.misc == 'LAMP' for r in rooms), 1)
             self.assertEqual(sum(r.misc == 'SOAP' for r in rooms), 1)
 
+    def test_runestaff_guardian_is_tough_but_beatable(self):
+        for m in self.castles:
+            (L, _, _, room), = [t for t in self.rooms(m) if t[-1].RuneStaff]
+            mt = w.MONSTERS[room.monster]
+            self.assertNotIn(room.monster, w.HOARD_GUARDIANS)
+            self.assertTrue(3 <= mt.tier <= max(3, min(5, L + 2)), (L, room.monster))
+
     def test_entrance_is_otherwise_empty(self):
         for m in self.castles:
             e = m[0][0][4]
@@ -76,7 +83,7 @@ class MapGenerationTest(GameTest):
                         continue
                     shallowest[r.monster] = min(shallowest.get(r.monster, 99), L)
                     is_hoard = r.monster in w.HOARD_GUARDIANS and r.misc == 'CHEST' and r.treasure
-                    if not is_hoard:
+                    if not is_hoard and not r.RuneStaff:   # the Runestaff keeper has its own rule
                         tier = w.MONSTERS[r.monster].tier
                         self.assertTrue(L - w.MONSTER_TIER_BELOW <= tier <= L + w.MONSTER_TIER_ABOVE,
                                         f'{r.monster} on floor {L}')

@@ -63,6 +63,11 @@ def roll_d20(mode=NORMAL):
         return min(a, b)
     return a
 
+def max_hp_for(strength):
+    """Maximum hit points for a given strength."""
+    return strength + 4   # the original used ST itself as hit points
+
+
 def ability_mod(score):
     """D&D-style ability modifier: 10-11 is +0, 12-13 is +1, 8-9 is -1, and so on."""
     return (score - 10) // 2
@@ -210,6 +215,9 @@ MONSTER_TIER_BELOW = 1
 MONSTER_TIER_ABOVE = 2
 # Each of these sits on a chest of gold with a treasure in it, on one of the deeper floors
 HOARD_GUARDIANS = ['GARGOYLE', 'CHIMERA', 'BALROG', 'DRAGON']
+# The Runestaff's keeper is a tough fight but a winnable one: never a hoard guardian, and its
+# tier is floor+2 kept within these bounds (ogre/bear up top, minotaur, then troll deeper down)
+RUNESTAFF_GUARDIAN_TIERS = (3, 5)
 # Map letters for room items (the rest of the map key lives in display())
 MISC_GLYPHS = {'POOL': 'P', 'CHEST': 'C', 'FLARES': 'F', 'WARP': 'W', 'CRYSTAL ORB': 'O',
                'BOOK': 'B', 'LAMP': 'L', 'SOAP': 'X'}
@@ -283,6 +291,14 @@ class WizardsCastle(object):
         choices = [name for name, m in MONSTERS.items() if m.tier and low <= m.tier <= high]
         return random.choice(choices)
 
+    def pick_runestaff_guardian(self, level):
+        """The monster carrying the Runestaff: stronger deeper down, but never a hoard guardian."""
+        low, high = RUNESTAFF_GUARDIAN_TIERS
+        top = max(low, min(high, level + 2))
+        choices = [name for name, m in MONSTERS.items()
+                   if low <= m.tier <= top and name not in HOARD_GUARDIANS]
+        return random.choice(choices)
+
     def build_castle(self):
         """Create and fill the whole castle."""
         castlemap = self.initmap()
@@ -324,7 +340,7 @@ class WizardsCastle(object):
         # The Runestaff, carried by a monster suited to its floor
         L, room, *_ = place()
         room.RuneStaff = True
-        room.monster = self.pick_monster(L)
+        room.monster = self.pick_runestaff_guardian(L)
         self.dprint(f'Runestaff on floor {L}, guarded by a {room.monster}')
 
         # Hoards: each guardian sits on a chest of gold and a treasure, as deep as its tier demands
@@ -1355,7 +1371,7 @@ class WizardsCastle(object):
         self.run_shop(playerone, START_PRICES, test_arg=test_arg)
 
         # finalize HP based on strength
-        playerone['max_hp'] = 8 + max(0, playerone['str'] - 10)
+        playerone['max_hp'] = max_hp_for(playerone['str'])
         playerone['hp'] = playerone['max_hp']
         # Mana system: initial mana equals intelligence
         playerone['max_mana'] = playerone.get('int', 10)
@@ -1440,33 +1456,33 @@ class WizardsCastle(object):
             print('\n...AND A LAMP.')
 
     def atmosphere(self, player, monsters):
-        effects = [
-            'A SCREAM!',
-            'FOOTSTEPS!',
-            'A WUMPUS!',
-            'THUNDER!',
-            'FAINT RUSTLING NOISES!',
-            'A BAT FLY BY!',
-            'FEEL LIKE YOU\'RE BEING WATCHED!',
-            'STEPPED ON A FROG!',
-            'SNEEZED!'
-        ]
-        atmos = "YOU "
-        # Small chance to show an atmospheric message
-        if random.randint(0, 20) <= 10:
-            what = random.randint(0, len(effects) - 1)
-            # player stores `blind` not `isblind` in the player dict
-            if what == 5 and player.get('blind', False):
-                print(atmos + 'HEAR ' + effects[what])
-            else:
-                print(atmos + 'SEE ' + effects[what])
-            if what < 5:
-                print(atmos + 'HEAR ' + effects[what])
-            if 5 < what <= len(effects) - 2:
-                print(atmos + effects[what])
-            # use the last effect index to trigger a smell message
-            if what == len(effects) - 1:
-                print(atmos + f"SMELL {random.choice(monsters)} FRYING!")
+        """One flavour line on 1 move in 5, as in the original (lines 2020-2160).
+
+        Exactly one sense per event: a blind player can't see the bat, so the
+        roll is shifted past it (Q=FNA(7)+BL, Q>7 -> frog).
+        """
+        if random.randint(1, 5) != 1:
+            return
+        q = random.randint(1, 7) + (1 if player.get('blind', False) else 0)
+        if q > 7:
+            q = 4
+        if q == 1:
+            msg = 'SEE A BAT FLY BY!'
+        elif q == 2:
+            msg = 'HEAR ' + random.choice(['A SCREAM!', 'FOOTSTEPS!', 'A WUMPUS!', 'THUNDER!'])
+        elif q == 3:
+            msg = 'SNEEZED!'
+        elif q == 4:
+            msg = 'STEPPED ON A FROG!'
+        elif q == 5:
+            name = random.choice(list(monsters) or ['KOBOLD'])   # vendors fry too, as in 1980
+            art = 'AN' if name[0] in 'AEIOU' else 'A'
+            msg = f'SMELL {art} {name} FRYING!'
+        elif q == 6:
+            msg = "FEEL LIKE YOU'RE BEING WATCHED!"
+        else:
+            msg = 'HEAR FAINT RUSTLING NOISES!'
+        print('YOU ' + msg)
 
             
 
@@ -2180,16 +2196,8 @@ class WizardsCastle(object):
             if newrace == oldrace:
                 print('A cold ripple passes through you, but you remain the same.')
                 return
-            # race base stats are forced on transformation
-            race_bases = {'ELF':{'str':8,'int':13,'dex':13}, 'DWARF':{'str':14,'int':13,'dex':8}, 'HUMAN':{'str':12,'int':11,'dex':11}, 'HOBBIT':{'str':9,'int':11,'dex':14}}
-            bases = race_bases.get(newrace, {'str':12,'int':11,'dex':11})
-            temp = player.get('temp_mods', {})
-            for s in ('str','int','dex'):
-                player[s] = bases.get(s, player.get(s, 0)) + temp.get(s, 0)
-            # adjust HP based on new effective strength
-            new_max = 8 + max(0, player.get('str', 10) - 10)
-            player['max_hp'] = new_max
-            player['hp'] = min(player.get('hp', new_max), new_max)
+            # As in the original (line 2940), only the race changes: stats,
+            # HP and everything earned along the way are kept.
             player['race'] = newrace
             print('A terrible tide surges through your bones — you have become a ' + newrace + '!')
             try:
@@ -2235,7 +2243,7 @@ class WizardsCastle(object):
             old_str = player.get('str', 10)
             if old_str < 18:
                 player['str'] = 18
-            new_max = 8 + max(0, player['str'] - 10)
+            new_max = max_hp_for(player['str'])
             hp_diff = new_max - player.get('max_hp', new_max)
             player['max_hp'] = new_max
             player['hp'] = min(player.get('hp', new_max) + max(0, hp_diff), new_max)
