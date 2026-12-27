@@ -180,5 +180,17 @@ class InventoryTest(GameTest):
         self.assertIn('STRENGTH = 13', self.quiet(self.g.displaystatus, p))
 
 
+class EndScreenTest(GameTest):
+    def test_spoils_list_each_thing_once_and_show_the_seed(self):
+        p = self.player(haslamp=True, food=['PIE'], flares=3)
+        p['potions'] = {'strength': 2}
+        self.g.seed = 1234
+        out = self.quiet(self.g.print_spoils, p)
+        self.assertEqual(out.count('Potions:'), 1)
+        self.assertEqual(out.count('Food:'), 1)
+        self.assertEqual(out.count('LAMP'), 1)
+        self.assertIn('GAME SEED: 1234', out)
+
+
 if __name__ == '__main__':
     unittest.main()

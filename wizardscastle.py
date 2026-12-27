@@ -544,6 +544,7 @@ class WizardsCastle(object):
 
     def __init__(self, max_speed=False, test_mode=False, debug=False):
         self.second_coefficient = 1.0
+        self.seed = None   # set by the command line, so the end screen can show it
         self.test_mode = test_mode
         self.debug = debug
         if max_speed:
@@ -1579,15 +1580,8 @@ class WizardsCastle(object):
         if player.get('haslamp'):
             print('AND A LAMP.')
         print('')
-        # show food and potions
-        food = player.get('food', [])
-        if food:
-            print('Food: ' + ', '.join(food))
-        potions = player.get('potions', {})
-        if any(v>0 for v in potions.values()):
-            print('Potions: ' + ', '.join([f"{k}:{v}" for k,v in potions.items() if v>0]))
-        if player.get('haslamp'):
-            print('\n...AND A LAMP.')
+        if self.seed is not None:
+            print(f'(GAME SEED: {self.seed} - PLAY THIS CASTLE AGAIN WITH --seed {self.seed})')
 
     def atmosphere(self, player, monsters, level=None):
         """One flavour line on 1 move in 5, as in the original (lines 2020-2160).
@@ -1671,6 +1665,20 @@ class WizardsCastle(object):
                 player['gold'] += offer
                 print(f'SOLD. THE VENDOR TUCKS THE {t} AWAY.')
 
+    @staticmethod
+    def trade_in_value(player, kind, table):
+        """What a shop pays for your current armor or weapon: half its own price for it,
+        and for armor, scaled by how battered it is. Returns (item name, gold)."""
+        if kind == 'ARMOR':
+            old = player.get('armor', 'NO ARMOR')
+            if old not in table:
+                return old, 0
+            full = ARMOR_REDUCTION[old] * ARMOR_DURABILITY
+            condition = max(0, min(1, player.get('armorhealth', 0) / full))
+            return old, int(table[old] // 2 * condition)
+        old = player.get('weapon', 'HANDS')
+        return old, table[old] // 2 if old in table else 0
+
     def run_shop(self, player, prices, potion_stock=None, done_word='DONE', test_arg=None):
         """Buy armor, weapons, a lamp, flares and (if potion_stock is given) potions.
         Used both by the outfitter at the castle gate and by vendors inside."""
@@ -1696,23 +1704,27 @@ class WizardsCastle(object):
                 if item is None:
                     continue
                 cost = table[item]
-                if cost > player['gold']:
-                    print("** YOU CAN'T AFFORD THAT.")
-                    continue
                 if cmd == 'ARMOR':
                     full = ARMOR_REDUCTION[item] * ARMOR_DURABILITY
                     if player.get('armor') == item and player.get('armorhealth', 0) >= full:
                         print(f"** YOU'RE ALREADY WEARING {item} IN PERFECT CONDITION.")
                         continue
+                elif player.get('weapon') == item:
+                    print(f'** YOU ALREADY HAVE A {item}.')
+                    continue
+                old, credit = self.trade_in_value(player, cmd, table)
+                if cost > player['gold'] + credit:
+                    print("** YOU CAN'T AFFORD THAT" + (f', EVEN TRADING IN YOUR {old}.' if credit else '.'))
+                    continue
+                if cmd == 'ARMOR':
                     player['armor'] = player['armortype'] = item
                     player['armorhealth'] = full
                 else:
-                    if player.get('weapon') == item:
-                        print(f'** YOU ALREADY HAVE A {item}.')
-                        continue
                     player['weapon'] = item
                     player['weapondamage'] = WEAPON_DAMAGE[item]
-                player['gold'] -= cost
+                if credit:
+                    print(f'YOUR OLD {old} IS TAKEN IN TRADE FOR {credit} GP.')
+                player['gold'] += credit - cost
                 print(f'BOUGHT {item} FOR {cost} GP.')
 
             elif cmd == 'LAMP':
@@ -2472,4 +2484,5 @@ if __name__ == "__main__":
         random.seed(seed)
         print(f'(GAME SEED: {seed})')
         game = WizardsCastle(debug=debug)
+        game.seed = seed
         game.play()

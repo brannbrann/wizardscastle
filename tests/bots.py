@@ -307,8 +307,8 @@ class SmartBot(Bot):
         room = self.room_at(*node)
         if room.monster == 'VENDOR':
             return 30 if self.p.get('vendors_angry') else 1
-        if room.monster in w.HOARD_GUARDIANS:
-            return 1000   # a lair beast: only if there's truly no other way
+        if room.monster in w.HOARD_GUARDIANS or self.fled[node] >= 2:
+            return 1000   # a lair beast, or one we keep running from: only if there's truly no other way
         if room.monster:
             return 40
         if self.looks_like_warp(room) or room.sinkhole:
@@ -330,6 +330,8 @@ class SmartBot(Bot):
                 return self.take_step(first[node], peek)
             if node != start and not self.known(node):
                 continue  # can't see past an unknown room
+            if node != start and self.fled[node] >= 3:
+                continue  # we've run from this one three times: stop trying to get past it
             if node != start and (self.room_at(*node).sinkhole or self.looks_like_warp(self.room_at(*node))):
                 continue  # a sinkhole or warp moves you on: you can never walk through one
             L, x, y = node

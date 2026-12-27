@@ -41,7 +41,8 @@ class ShopTest(GameTest):
 
     def test_weapon_damage_comes_from_the_weapon_not_the_price(self):
         _, p = self.shop(['WEAPON', 'MACE', 'QUIT'], gold=1000, weapon='DAGGER', weapondamage=2)
-        self.assertEqual((p['weapon'], p['weapondamage'], p['gold']), ('MACE', 3, 850))
+        # 150 for the mace, less 25 for the dagger taken in trade
+        self.assertEqual((p['weapon'], p['weapondamage'], p['gold']), ('MACE', 3, 875))
 
     def test_cannot_buy_what_you_have(self):
         out, p = self.shop(['WEAPON', 'SWORD', 'QUIT'], gold=1000)
@@ -50,7 +51,27 @@ class ShopTest(GameTest):
 
     def test_worn_armor_can_be_replaced(self):
         _, p = self.shop(['ARMOR', 'PLATE', 'QUIT'], gold=1000, armorhealth=5)
-        self.assertEqual((p['armorhealth'], p['gold']), (21, 500))
+        # 500 for new plate, less half-price (250) x condition (5/21) for the battered set: 59
+        self.assertEqual((p['armorhealth'], p['gold']), (21, 559))
+
+    def test_trade_in_says_what_you_got(self):
+        out, p = self.shop(['ARMOR', 'CHAINMAIL', 'QUIT'], gold=300, armor='LEATHER', armortype='LEATHER',
+                           armorhealth=w.ARMOR_REDUCTION['LEATHER'] * w.ARMOR_DURABILITY)
+        self.assertIn('OLD LEATHER IS TAKEN IN TRADE FOR 50 GP', out)
+        self.assertEqual((p['armor'], p['gold']), ('CHAINMAIL', 100))
+
+    def test_trade_in_can_cover_what_you_are_short(self):
+        _, p = self.shop(['WEAPON', 'SWORD', 'QUIT'], gold=350, weapon='MACE', weapondamage=3)
+        self.assertEqual((p['weapon'], p['gold']), ('SWORD', 25))   # 350 + 75 for the mace - 400
+
+    def test_still_too_poor_even_with_trade_in(self):
+        out, p = self.shop(['WEAPON', 'SWORD', 'QUIT'], gold=100, weapon='MACE', weapondamage=3)
+        self.assertEqual((p['weapon'], p['gold']), ('MACE', 100))
+        self.assertIn('EVEN TRADING IN YOUR MACE', out)
+
+    def test_bare_hands_are_worth_nothing(self):
+        _, p = self.shop(['WEAPON', 'DAGGER', 'QUIT'], gold=100, weapon='HANDS', weapondamage=1)
+        self.assertEqual(p['gold'], 50)
 
     def test_gate_outfitter_keeps_original_prices(self):
         self.feed(['HU', 'M', 'S', 'S', 'S', 'D', 'D', 'D', 'ARMOR', 'PLATE', 'WEAPON', 'SWORD', 'DONE'])
