@@ -100,5 +100,68 @@ class FireballBacklashTest(GameTest):
         self.assertTrue(0 < worst <= 6, worst)
 
 
+class FloorFlavourTest(GameTest):
+    def test_every_floor_is_described(self):
+        self.assertEqual(len(w.FLOORS), w.LEVELS)
+        for f in w.FLOORS:
+            self.assertTrue(f['name'] and f['intro'] and f['intro_blind'])
+            self.assertTrue(any(not sight for _, sight in f['sounds']))   # something for the blind
+
+    def test_about_half_the_atmosphere_comes_from_the_floor(self):
+        own = {'YOU ' + text for text, _ in w.FLOORS[4]['sounds']}
+        lines = [self.quiet(self.g.atmosphere, self.player(), list(w.MONSTERS), 4).strip() for _ in range(4000)]
+        lines = [l for l in lines if l]
+        floor = sum(l in own for l in lines)
+        self.assertTrue(0.4 < floor / len(lines) < 0.6, (floor, len(lines)))
+
+    def test_blind_player_gets_no_floor_lines_that_need_eyes(self):
+        sighted = {'YOU ' + text for f in w.FLOORS for text, sight in f['sounds'] if sight}
+        for level in range(w.LEVELS):
+            for _ in range(300):
+                out = self.quiet(self.g.atmosphere, self.player(blind=True), list(w.MONSTERS), level).strip()
+                self.assertNotIn(out, sighted)
+
+    def test_arrival_describes_a_floor_once_then_names_it(self):
+        p = self.player()
+        first = self.quiet(self.g.announce_floor, p, 4)
+        self.assertIn('LEVEL 4: THE CRYPTS', first)
+        self.assertIn(w.FLOORS[4]['intro'], first)
+        self.assertEqual(self.quiet(self.g.announce_floor, p, 4).strip(), '')   # same floor: nothing
+        self.quiet(self.g.announce_floor, p, 5)
+        again = self.quiet(self.g.announce_floor, p, 4)
+        self.assertIn('LEVEL 4: THE CRYPTS', again)
+        self.assertNotIn(w.FLOORS[4]['intro'], again)
+
+    def test_blind_arrival_uses_the_other_senses(self):
+        out = self.quiet(self.g.announce_floor, self.player(blind=True), 2)
+        self.assertIn(w.FLOORS[2]['intro_blind'], out)
+
+    def test_map_header_names_the_floor(self):
+        out = self.quiet(self.g.displaymap, self.blank_map(), [6, 3, 3], player=self.player())
+        self.assertIn('Level 6: The Caverns', out)
+
+    def test_taking_the_stairs_announces_the_new_floor(self):
+        m = self.blank_map()
+        m[0][2][2].stairdown = (1, 2, 2)
+        m[1][2][2].stairup = (0, 2, 2)
+        p, pos = self.player(), [0, 2, 2]
+        p['floor'] = 0
+        out = self.quiet(self.g.handle_command, 'D', m, pos, p, list(w.MONSTERS))
+        self.assertIn("LEVEL 1: THE SERVANTS' WING", out)
+
+    def test_no_atmosphere_on_the_move_that_changes_floor(self):
+        own = [text for f in w.FLOORS for text, _ in f['sounds']]
+        for seed in range(200):
+            random.seed(seed)
+            m = self.blank_map()
+            m[0][2][2].stairdown = (1, 2, 2)
+            m[1][2][2].stairup = (0, 2, 2)
+            p, pos = self.player(), [0, 2, 2]
+            p['floor'] = 0
+            out = self.quiet(self.g.handle_command, 'D', m, pos, p, list(w.MONSTERS))
+            before = out.split('LEVEL 1:')[0]
+            self.assertFalse(any(text in before for text in own), before)
+
+
 if __name__ == '__main__':
     unittest.main()

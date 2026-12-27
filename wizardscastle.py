@@ -66,6 +66,10 @@ def roll_d20(mode=NORMAL):
 FIREBALL_BACKLASH_DC = 12
 
 
+def floor_name(level):
+    return ' '.join(word.capitalize() for word in FLOORS[level]['name'].split()) if 0 <= level < len(FLOORS) else '?'
+
+
 def fireball_backlash_chance(intelligence):
     """25% at INT 15 or less, 5% less per point above, never below 5%."""
     return max(0.05, 0.25 - 0.05 * max(0, intelligence - 15))
@@ -233,6 +237,75 @@ LAIR_SIGNS = {
     'BALROG':   'THE AIR GROWS HOT AND REEKS OF BRIMSTONE.',
     'DRAGON':   'A DEEP, SLOW BREATHING ECHOES FROM SOMEWHERE VERY CLOSE.',
 }
+# Each floor's character: purely cosmetic. 'intro' greets your first visit ('intro_blind' if you
+# can't see), and about half of the atmosphere messages come from 'sounds'. A line marked True
+# needs eyes, so it's skipped while you're blind. Index 0 is the entrance floor.
+FLOORS = [
+    dict(name='THE GREAT HALL',
+         intro='DUST LIES THICK ON FADED TAPESTRIES. THIS WAS A GRAND PLACE, ONCE.',
+         intro_blind='YOUR FOOTSTEPS ECHO AS IF THROUGH A VAST, EMPTY HALL.',
+         sounds=[('HEAR A DOOR SLAM FAR OFF IN THE HALLS.', False),
+                 ('SEE A PORTRAIT WHOSE EYES SEEM TO FOLLOW YOU.', True),
+                 ('HEAR A CHANDELIER CREAK OVERHEAD.', False),
+                 ('SMELL CANDLE WAX AND OLD DUST.', False),
+                 ('HEAR DISTANT, TINKLING LAUGHTER.', False)]),
+    dict(name="THE SERVANTS' WING",
+         intro='COLD HEARTHS AND NARROW CORRIDORS. NOBODY HAS COOKED HERE IN A LONG TIME.',
+         intro_blind='THE AIR IS COLD AND GREASY, AND THE PASSAGES FEEL NARROW.',
+         sounds=[('SMELL STEW THAT WENT BAD A CENTURY AGO.', False),
+                 ('HEAR RATS SKITTERING INSIDE THE WALLS.', False),
+                 ('HEAR A POT LID RATTLE ALL BY ITSELF.', False),
+                 ('SEE A ROW OF BELLS ON THE WALL. ONE IS STILL SWINGING.', True),
+                 ('FEEL A COLD DRAFT FROM A CHIMNEY.', False)]),
+    dict(name='THE LIBRARY',
+         intro='SHELVES RISE INTO THE DARK, SAGGING UNDER BOOKS NOBODY HAS READ IN AGES.',
+         intro_blind='THE AIR SMELLS OF LEATHER AND PAPER, AND YOUR VOICE DIES IN IT.',
+         sounds=[('HEAR PAGES TURNING. NOBODY IS THERE.', False),
+                 ('HEAR SOMEONE WHISPER "SHHH!"', False),
+                 ('SMELL OLD PARCHMENT AND MOULD.', False),
+                 ('SEE A BOOK SLIDE BACK ONTO ITS SHELF.', True),
+                 ('HEAR A LADDER ROLL ALONG ITS RAIL.', False)]),
+    dict(name='THE BARRACKS',
+         intro='RUSTED WEAPON RACKS LINE THE WALLS. THE GARRISON NEVER CAME BACK.',
+         intro_blind='YOU SMELL RUST AND OLD LEATHER, AND YOUR FOOT KNOCKS A HELMET ACROSS THE FLOOR.',
+         sounds=[('HEAR MARCHING FEET THAT NEVER ARRIVE.', False),
+                 ('HEAR A FAR-OFF VOICE BARKING ORDERS.', False),
+                 ('SEE A SUIT OF ARMOR WHOSE HELMET HAS TURNED TOWARD YOU.', True),
+                 ('HEAR A WHETSTONE ON A BLADE, SOMEWHERE CLOSE.', False),
+                 ('SMELL OLD SWEAT AND LAMP OIL.', False)]),
+    dict(name='THE CRYPTS',
+         intro='STONE COFFINS LINE THE WALLS. THE LIDS ARE NOT ALL CLOSED.',
+         intro_blind='THE AIR TURNS COLD AND STILL, AND SMELLS OF EARTH AND INCENSE.',
+         sounds=[('FEEL A DRAFT, AS IF SOMETHING JUST BREATHED OUT.', False),
+                 ('HEAR CHANTING, TOO FAINT TO MAKE OUT THE WORDS.', False),
+                 ('HEAR STONE SCRAPE ON STONE.', False),
+                 ('SEE A CANDLE FLICKER ON A TOMB. WHO LIT IT?', True),
+                 ('SMELL INCENSE, AND SOMETHING UNDER IT.', False)]),
+    dict(name='THE DUNGEONS',
+         intro='IRON DOORS, IRON CHAINS, AND SCRATCHES ON THE WALLS WHERE PRISONERS COUNTED DAYS.',
+         intro_blind='CHAINS CLINK AS YOU BRUSH THEM, AND WATER DRIPS SOMEWHERE NEAR.',
+         sounds=[('HEAR SOMEONE IN THE NEXT CELL SCRATCHING TALLY MARKS.', False),
+                 ('HEAR WATER DRIPPING, SLOW AND STEADY.', False),
+                 ('HEAR A LOW MOAN FROM BELOW THE FLOOR.', False),
+                 ('HEAR CHAINS RATTLE, THOUGH NOTHING TOUCHED THEM.', False),
+                 ('SEE A KEY HANGING ON A HOOK. IT TURNS TO RUST AT YOUR TOUCH.', True)]),
+    dict(name='THE CAVERNS',
+         intro='THE MASONRY ENDS. BEYOND IS RAW ROCK, ROOTS, AND THE SOUND OF WATER.',
+         intro_blind='THE FLOOR TURNS TO ROUGH ROCK UNDERFOOT, AND THE AIR IS DAMP.',
+         sounds=[('HEAR WATER RUSHING DEEP BELOW YOUR FEET.', False),
+                 ('FEEL THE GROUND TREMBLE, JUST FOR A MOMENT.', False),
+                 ('HEAR SOMETHING LARGE SHIFT IN THE DARK.', False),
+                 ('SEE PALE FUNGUS GLOWING ON THE WALLS.', True),
+                 ('SMELL WET STONE AND SULPHUR.', False)]),
+    dict(name="ZOT'S SANCTUM",
+         intro='THE AIR IS HOT AND HUMS WITH POWER. YOU ARE CLOSE TO THE HEART OF THE CASTLE.',
+         intro_blind='THE AIR IS HOT AND HUMS WITH POWER. YOU ARE CLOSE TO THE HEART OF THE CASTLE.',
+         sounds=[('FEEL THE WALLS HUM A NOTE IN YOUR TEETH.', False),
+                 ('HEAR A VOICE SAY YOUR NAME. IT ISN\'T YOURS.', False),
+                 ('SEE SYMBOLS WRITHING ACROSS THE FLOOR.', True),
+                 ('SMELL OZONE, LIKE THE AIR BEFORE A STORM.', False),
+                 ('FEEL SOMETHING VAST TURN ITS ATTENTION TOWARD YOU.', False)]),
+]
 # A wandering monster that finds you resting is a prowler from a couple of floors up,
 # never a lair beast: those don't leave their hoards
 WANDERER_FLOORS_UP = 2
@@ -314,6 +387,18 @@ class WizardsCastle(object):
         choices = [name for name, m in MONSTERS.items()
                    if low <= m.tier <= top and name not in HOARD_GUARDIANS]
         return random.choice(choices)
+
+    def announce_floor(self, player, level):
+        """On arriving on a different floor: its description the first time, just its name after that."""
+        if player.get('floor') == level or level >= len(FLOORS):
+            return
+        player['floor'] = level
+        floor = FLOORS[level]
+        seen = player.setdefault('floors_seen', [])
+        print(f"LEVEL {level}: {floor['name']}")
+        if level not in seen:
+            seen.append(level)
+            print(floor['intro_blind'] if player.get('blind') else floor['intro'])
 
     def pick_wanderer(self, level):
         """A monster prowling the halls: shallower than the floor's own, and never a lair beast."""
@@ -499,6 +584,7 @@ class WizardsCastle(object):
         self.castlemap, self.player, self.playerpos = castlemap, player, playerpos
         self.displaystatus(player)
         print(f"OK, {player['race']}, YOU ARE NOW ENTERING THE CASTLE!")
+        self.announce_floor(player, playerpos[0])
         self.displaymap(castlemap, playerpos, player=player)
         self.displayroom(castlemap, playerpos, player=player)
 
@@ -532,7 +618,8 @@ class WizardsCastle(object):
             if not self.move(playerpos, command, room):
                 return
             self.pass_turn(castlemap, playerpos, player)
-            self.atmosphere(player, monsters)
+            if playerpos[0] == prevpos[0]:   # a new floor gets its own arrival text instead
+                self.atmosphere(player, monsters, playerpos[0])
             self.enter_room(castlemap, playerpos, player, prevpos, test_arg=test_arg)
         elif command == 'T':
             if self.teleport(castlemap, playerpos=playerpos, player=player, test_arg=test_arg) is None:
@@ -612,6 +699,7 @@ class WizardsCastle(object):
             playerpos[:] = list(self.get_random_empty_room(castlemap))
             return self.enter_room(castlemap, playerpos, player, None, test_arg=test_arg)
 
+        self.announce_floor(player, playerpos[0])
         self.displaymap(castlemap, playerpos, player=player)
         self.displayroom(castlemap, playerpos, player=player)
 
@@ -1032,7 +1120,7 @@ class WizardsCastle(object):
                 print(f"Level {level} Room ({px},{py}): ?")
                 print('You are blind and cannot see the room.')
             else:
-                print(f"Level {level} (blind)")
+                print(f"Level {level}: {floor_name(level)} (blind)")
                 for _ in range(8):
                     print(' '.join('?' for _ in range(8)))
             return
@@ -1129,7 +1217,7 @@ class WizardsCastle(object):
             return
 
         # Otherwise display the whole level map (8x8)
-        print(f"Level {level}")
+        print(f"Level {level}: {floor_name(level)}")
         for r in range(8):
             row_chars = []
             for c in range(8):
@@ -1497,13 +1585,19 @@ class WizardsCastle(object):
         if player.get('haslamp'):
             print('\n...AND A LAMP.')
 
-    def atmosphere(self, player, monsters):
+    def atmosphere(self, player, monsters, level=None):
         """One flavour line on 1 move in 5, as in the original (lines 2020-2160).
 
         Exactly one sense per event: a blind player can't see the bat, so the
         roll is shifted past it (Q=FNA(7)+BL, Q>7 -> frog).
         """
         if random.randint(1, 5) != 1:
+            return
+        # Half the time, something particular to this floor
+        if level is not None and level < len(FLOORS) and random.random() < 0.5:
+            blind = player.get('blind', False)
+            lines = [text for text, needs_sight in FLOORS[level]['sounds'] if not (blind and needs_sight)]
+            print('YOU ' + random.choice(lines))
             return
         q = random.randint(1, 7) + (1 if player.get('blind', False) else 0)
         if q > 7:
