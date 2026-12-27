@@ -63,6 +63,14 @@ def roll_d20(mode=NORMAL):
         return min(a, b)
     return a
 
+FIREBALL_BACKLASH_DC = 12
+
+
+def fireball_backlash_chance(intelligence):
+    """25% at INT 15 or less, 5% less per point above, never below 5%."""
+    return max(0.05, 0.25 - 0.05 * max(0, intelligence - 15))
+
+
 def max_hp_for(strength):
     """Maximum hit points for a given strength."""
     return strength + 4   # the original used ST itself as hit points
@@ -1847,8 +1855,8 @@ class WizardsCastle(object):
                     elif sc == 'F':
                         player['mana'] -= cost
                         # 2d6, plus 1d6 per point of intelligence over 15
-                        rolled = sum(random.randint(1, 6) for _ in range(2 + max(0, eff_int - 15)))
-                        dmg = rolled
+                        base = random.randint(1, 6) + random.randint(1, 6)
+                        dmg = base + sum(random.randint(1, 6) for _ in range(max(0, eff_int - 15)))
                         print('You hurl a Fireball!')
                         if monster_saves(mt.dex, spell_dc):
                             dmg //= 2
@@ -1859,11 +1867,13 @@ class WizardsCastle(object):
                         m_hp -= dmg
                         burned = True
                         print(f'The Fireball burns the {monster_name} for {dmg} damage! (monster hp {max(0,m_hp)})')
-                        # 25% chance of the blast reaching you; your own DEX save for half
-                        if random.random() < 0.25:
+                        # A chance of the blast reaching you, smaller the more skilled you are.
+                        # Only the base 2d6 can blow back: the extra dice are your skill, aimed
+                        # at the monster. A DEX save against a fixed DC halves it.
+                        if random.random() < fireball_backlash_chance(eff_int):
                             print('The fireball blooms wider than you meant it to!')
-                            pdmg = max(1, rolled // 2)
-                            if roll_d20() + ability_mod(player_dex()) >= spell_dc:
+                            pdmg = max(1, base // 2)
+                            if roll_d20() + ability_mod(player_dex()) >= FIREBALL_BACKLASH_DC:
                                 pdmg //= 2
                                 print('You dive aside and the backlash only singes you.')
                             if pdmg:

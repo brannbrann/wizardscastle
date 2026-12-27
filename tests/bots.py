@@ -365,10 +365,8 @@ class SmartBot(Bot):
             if mt.tier >= 3 and p['mana'] >= 15 and p['int'] >= 17:
                 self.queue.append('D')
                 return 'S'
-            # A Fireball can blow back on you for half its dice (3 per d6 at most): only cast it
-            # if you'd likely survive that
-            dice = 2 + max(0, p['int'] - 15)
-            if mt.tier >= 2 and p['mana'] >= 3 and p['hp'] > 2 * dice:
+            # A Fireball's backlash is half its base 2d6 (6 at most): only cast it if you'd survive that
+            if mt.tier >= 2 and p['mana'] >= 3 and p['hp'] > 6:
                 self.queue.append('F')
                 return 'S'
         if mt.tier <= self.b['melee_tier'] or name == 'VENDOR':

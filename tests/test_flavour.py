@@ -82,5 +82,23 @@ class BigMonsterOpeningTest(GameTest):
         self.assertEqual(self.quiet(self.g.lair_signs, m, [3, 3, 4]).strip(), '')   # diagonal doesn't count
 
 
+class FireballBacklashTest(GameTest):
+    def test_chance_falls_with_skill(self):
+        self.assertEqual(w.fireball_backlash_chance(10), 0.25)
+        self.assertEqual(w.fireball_backlash_chance(15), 0.25)
+        self.assertAlmostEqual(w.fireball_backlash_chance(17), 0.15)
+        self.assertEqual(w.fireball_backlash_chance(25), 0.05)
+
+    def test_backlash_never_exceeds_half_the_base_dice(self):
+        worst = 0
+        for seed in range(400):
+            random.seed(seed)
+            out, p, _ = self.fight('DRAGON', ['S', 'F'], int=20, dex=1, mana=30, max_mana=30, hp=500, max_hp=500)
+            for line in out.splitlines():
+                if 'backlashes and hits you for' in line:
+                    worst = max(worst, int(line.split('for ')[1].split()[0]))
+        self.assertTrue(0 < worst <= 6, worst)
+
+
 if __name__ == '__main__':
     unittest.main()
