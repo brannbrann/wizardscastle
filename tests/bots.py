@@ -256,8 +256,14 @@ class SmartBot(Bot):
         if p['RuneStaff']:
             target = self.orb_at if self.orb_at and self.orb_at not in self.tried_warps else None
             if target is None:
-                warps = [n for n in self.all_nodes() if self.room_at(*n).revealed
+                warps = [n for n in self.all_nodes() if self.known(n)
                          and self.looks_like_warp(self.room_at(*n)) and n not in self.tried_warps]
+                # Every teleport risks a mishap, so while there's a guess to make, first walk to
+                # any crystal orb we know of: a gaze may show exactly where the Orb is
+                if len(warps) > 1:
+                    step = self.route(self.ungazed_crystal_orb)
+                    if step:
+                        return step
                 target = min(warps, key=lambda n: abs(n[0] - pos[0])) if warps else None
             if target:
                 self.tried_warps.add(target)
@@ -274,6 +280,10 @@ class SmartBot(Bot):
         if hp_frac < 1 and (not room.monster or room.monster == 'VENDOR'):
             return 'R'
         return 'Q'
+
+    def ungazed_crystal_orb(self, node):
+        return (self.known(node) and self.room_at(*node).misc == 'CRYSTAL ORB'
+                and node not in self.gazed and node != tuple(self.g.playerpos))
 
     def huntable(self, node):
         room = self.room_at(*node)
