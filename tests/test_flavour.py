@@ -57,5 +57,30 @@ class StartingHpTest(GameTest):
         self.assertEqual(w.max_hp_for(18), 22)
 
 
+class BigMonsterOpeningTest(GameTest):
+    def test_rest_wanderers_are_never_lair_beasts(self):
+        for level in range(w.LEVELS):
+            for _ in range(200):
+                self.assertNotIn(self.g.pick_wanderer(level), w.HOARD_GUARDIANS)
+
+    def test_no_fire_breath_on_the_opening_strike(self):
+        breathed_later = 0
+        for seed in range(300):
+            random.seed(seed)
+            out, p, _ = self.fight('DRAGON', ['R'] * 30, dex=1, hp=500, max_hp=500)
+            opening = out.split('F)ight, R)un')[0]
+            self.assertNotIn('BREATHES FIRE', opening)
+            breathed_later += 'BREATHES FIRE' in out
+        self.assertGreater(breathed_later, 0)   # but it still breathes later on
+
+    def test_lair_signs_next_to_a_great_beast_only(self):
+        m = self.blank_map()
+        m[3][2][3].monster = 'DRAGON'
+        m[3][4][4].monster = 'KOBOLD'
+        self.assertIn('BREATHING', self.quiet(self.g.lair_signs, m, [3, 2, 4]))
+        self.assertEqual(self.quiet(self.g.lair_signs, m, [3, 4, 5]).strip(), '')   # kobolds don't warn you
+        self.assertEqual(self.quiet(self.g.lair_signs, m, [3, 3, 4]).strip(), '')   # diagonal doesn't count
+
+
 if __name__ == '__main__':
     unittest.main()

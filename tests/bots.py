@@ -157,8 +157,8 @@ class SmartBot(Bot):
         return node in self.visited or node in self.seen or self.room_at(*node).revealed
 
     def remember(self):
-        L = self.g.playerpos[0]
-        self.seen.update((L, x, y) for x in range(w.SIZE) for y in range(w.SIZE) if self.room_at(L, x, y).revealed)
+        # Every floor: a sinkhole or warp reveals its room just as it moves you to another one
+        self.seen.update(n for n in self.all_nodes() if self.room_at(*n).revealed)
 
     def looks_like_warp(self, room):
         return room.misc == 'WARP' or room.OrbOfZot
@@ -280,6 +280,7 @@ class SmartBot(Bot):
         # Our own memory counts: the forgetfulness curse can hide a room we already saw
         return ((room.revealed or node in self.seen or node in self.visited)
                 and room.monster and room.monster != 'VENDOR'
+                and room.monster not in w.HOARD_GUARDIANS   # they never hold the Runestaff
                 and self.fled[node] < 3 and node != tuple(self.g.playerpos))
 
     def teleport_to(self, node):
@@ -296,6 +297,8 @@ class SmartBot(Bot):
         room = self.room_at(*node)
         if room.monster == 'VENDOR':
             return 30 if self.p.get('vendors_angry') else 1
+        if room.monster in w.HOARD_GUARDIANS:
+            return 1000   # a lair beast: only if there's truly no other way
         if room.monster:
             return 40
         if self.looks_like_warp(room) or room.sinkhole:
@@ -317,6 +320,8 @@ class SmartBot(Bot):
                 return self.take_step(first[node], peek)
             if node != start and not self.known(node):
                 continue  # can't see past an unknown room
+            if node != start and (self.room_at(*node).sinkhole or self.looks_like_warp(self.room_at(*node))):
+                continue  # a sinkhole or warp moves you on: you can never walk through one
             L, x, y = node
             room = self.room_at(*node)
             steps = [(cmd, (L, x + dx, y + dy)) for cmd, (dx, dy) in MOVES.items()

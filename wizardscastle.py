@@ -218,6 +218,16 @@ HOARD_GUARDIANS = ['GARGOYLE', 'CHIMERA', 'BALROG', 'DRAGON']
 # The Runestaff's keeper is a tough fight but a winnable one: never a hoard guardian, and its
 # tier is floor+2 kept within these bounds (ogre/bear up top, minotaur, then troll deeper down)
 RUNESTAFF_GUARDIAN_TIERS = (3, 5)
+# What you notice in a room next to a great beast's lair (never visual, so it works blind too)
+LAIR_SIGNS = {
+    'GARGOYLE': 'YOU HEAR STONE GRINDING SLOWLY ON STONE, VERY CLOSE BY.',
+    'CHIMERA':  'YOU SMELL SMOKE AND WET FUR. SOMETHING NEARBY IS GROWLING IN THREE VOICES.',
+    'BALROG':   'THE AIR GROWS HOT AND REEKS OF BRIMSTONE.',
+    'DRAGON':   'A DEEP, SLOW BREATHING ECHOES FROM SOMEWHERE VERY CLOSE.',
+}
+# A wandering monster that finds you resting is a prowler from a couple of floors up,
+# never a lair beast: those don't leave their hoards
+WANDERER_FLOORS_UP = 2
 # Map letters for room items (the rest of the map key lives in display())
 MISC_GLYPHS = {'POOL': 'P', 'CHEST': 'C', 'FLARES': 'F', 'WARP': 'W', 'CRYSTAL ORB': 'O',
                'BOOK': 'B', 'LAMP': 'L', 'SOAP': 'X'}
@@ -287,9 +297,7 @@ class WizardsCastle(object):
 
     def pick_monster(self, level):
         """A random monster suited to this floor's depth."""
-        low, high = level - MONSTER_TIER_BELOW, level + MONSTER_TIER_ABOVE
-        choices = [name for name, m in MONSTERS.items() if m.tier and low <= m.tier <= high]
-        return random.choice(choices)
+        return random.choice(self.monster_choices(level))
 
     def pick_runestaff_guardian(self, level):
         """The monster carrying the Runestaff: stronger deeper down, but never a hoard guardian."""
@@ -298,6 +306,29 @@ class WizardsCastle(object):
         choices = [name for name, m in MONSTERS.items()
                    if low <= m.tier <= top and name not in HOARD_GUARDIANS]
         return random.choice(choices)
+
+    def pick_wanderer(self, level):
+        """A monster prowling the halls: shallower than the floor's own, and never a lair beast."""
+        for lvl in range(max(0, level - WANDERER_FLOORS_UP), -1, -1):
+            choices = [name for name in self.monster_choices(lvl) if name not in HOARD_GUARDIANS]
+            if choices:
+                return random.choice(choices)
+        return 'KOBOLD'
+
+    def monster_choices(self, level):
+        low, high = level - MONSTER_TIER_BELOW, level + MONSTER_TIER_ABOVE
+        return [name for name, m in MONSTERS.items() if m.tier and low <= m.tier <= high]
+
+    def lair_signs(self, castlemap, playerpos):
+        """Print a warning for each lair beast in a room next to this one."""
+        level, x, y = playerpos
+        seen = set()
+        for d in 'NSEW':
+            c = self.get_adjacent_coords(level, x, y, d)
+            name = c and castlemap[c[0]][c[1]][c[2]].monster
+            if name in LAIR_SIGNS and name not in seen:
+                seen.add(name)
+                print(LAIR_SIGNS[name])
 
     def build_castle(self):
         """Create and fill the whole castle."""
@@ -589,6 +620,9 @@ class WizardsCastle(object):
             print('YOU JUST FOUND ***THE ORB OF ZOT***!')
             player['OrbOfZot'] = True
             room.OrbOfZot = False
+
+        if not room.monster:
+            self.lair_signs(castlemap, playerpos)
 
         # Monsters and vendors
         if room.monster == 'VENDOR' and not player.get('vendors_angry'):
@@ -1705,7 +1739,8 @@ class WizardsCastle(object):
                 print(f'The {monster_name} steps back, gulps down a potion from his stock, and grins. (+{healed} HP)')
                 return
 
-            if mt.breath and random.random() < 1/3:
+            # Rearing back to breathe takes a moment, so never on the opening strike
+            if mt.breath and not opening and random.random() < 1/3:
                 dice, dc = mt.breath
                 dmg = sum(random.randint(1, 6) for _ in range(dice))
                 print(f'The {monster_name} rears back and BREATHES FIRE!')
@@ -2106,7 +2141,7 @@ class WizardsCastle(object):
         for _ in range(REST_TURNS):
             self.pass_turn(castlemap, playerpos, player)
         if not room.monster and random.random() < REST_WANDERER_CHANCE:
-            name = self.pick_monster(playerpos[0])
+            name = self.pick_wanderer(playerpos[0])
             print(f'A NOISE WAKES YOU! A WANDERING {name} HAS FOUND YOU!')
             room.monster = name  # if you run, it stays here
             self.combat(player, name, room, test_arg=test_arg)
