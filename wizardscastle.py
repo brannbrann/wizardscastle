@@ -80,6 +80,17 @@ def max_hp_for(strength):
     return strength + 4   # the original used ST itself as hit points
 
 
+# No stat climbs past 25, the godlike ceiling of 1st edition's Deities & Demigods (+7 modifier)
+STAT_MAX = 25
+
+
+def raise_stat(player, stat, amount):
+    """Raise a stat by up to `amount` without passing STAT_MAX; return how much it actually rose."""
+    gain = max(0, min(amount, STAT_MAX - player.get(stat, 10)))
+    player[stat] = player.get(stat, 10) + gain
+    return gain
+
+
 def ability_mod(score):
     """D&D-style ability modifier: 10-11 is +0, 12-13 is +1, 8-9 is -1, and so on."""
     return (score - 10) // 2
@@ -903,10 +914,10 @@ class WizardsCastle(object):
         if choice == 'SOAP':
             print('YOU SEE A SOAP OPERA RERUN!')
         elif choice == 'BLOODY':
-            print('YOURSELF IN A BLOODY HEAP!')
+            print('YOU SEE YOURSELF IN A BLOODY HEAP!')
             reveal_and_show(tuple(playerpos))
         elif choice == 'ORB':
-            print('***THE ORB OF ZOT***')
+            print('YOU SEE ***THE ORB OF ZOT***!')
             found = next(((L, X, Y) for L, X, Y, r in self.iter_rooms(castlemap) if r.OrbOfZot), None)
             if found:
                 reveal_and_show(found)
@@ -916,7 +927,7 @@ class WizardsCastle(object):
             mons = [(L, X, Y, r.monster) for L, X, Y, r in self.iter_rooms(castlemap) if r.monster]
             if mons:
                 L, X, Y, mon = random.choice(mons)
-                print(f'{mon} GAZING BACK AT YOU!')
+                print(f'YOU SEE A{"N" if mon[0] in "AEIOU" else ""} {mon} GAZING BACK AT YOU!')
                 reveal_and_show((L, X, Y))
             else:
                 print('The orb shows only emptiness.')
@@ -950,7 +961,7 @@ class WizardsCastle(object):
                         effect = ('stronger' if delta > 0 else 'weaker') + ' (' + stat + ')'
                 else:
                     effect = 'some strange change'
-                print('YOURSELF DRINKING FROM A POOL AND BECOMING ' + str(effect).upper())
+                print('YOU SEE YOURSELF DRINKING FROM A POOL AND BECOMING ' + str(effect).upper())
                 reveal_and_show((L, X, Y))
             else:
                 print('The orb shows only emptiness.')
@@ -1525,6 +1536,10 @@ class WizardsCastle(object):
         print('Potions: ' + (', '.join(potions) or 'None'))
         print('Food: ' + (', '.join(player.get('food', [])) or 'None'))
         print(f"Lamp: {'Yes' if player.get('haslamp') else 'No'}")
+        if player.get('RuneStaff'):
+            print('Runestaff: OBTAINED')
+        if player.get('OrbOfZot'):
+            print('Orb of Zot: OBTAINED')
         if player.get('blind'):
             print('STATUS: You are BLIND.')
         if player.get('bookstuck'):
@@ -1819,7 +1834,7 @@ class WizardsCastle(object):
             return roll_d20(mode) + ability_mod(score) >= dc
 
         def buff(stat):
-            return player['temp_buffs'].get(stat, 0)
+            return max(0, min(player['temp_buffs'].get(stat, 0), STAT_MAX - player.get(stat, 10)))
 
         def player_dex():
             return player.get('dex', 10) + buff('dex')
@@ -2132,13 +2147,14 @@ class WizardsCastle(object):
         except Exception:
             return False
         if choice == 'POTION' and any(v>0 for v in potions.values()):
-            types = [k for k,v in potions.items() if v>0]
-            print('Potions available: ' + ', '.join(types))
+            print('Potions available: ' + ', '.join(f'{k.upper()} x{v}' for k, v in potions.items() if v > 0))
             p = self.test_input('Which potion? ', None, test_arg)
             if p:
                 p = p.strip().lower()
             else:
                 p = ''
+            # accept the full name or just its first letter(s), as the shop does
+            p = next((k for k, v in potions.items() if v > 0 and p and k.startswith(p)), p)
             if p in potions and potions[p] > 0:
                 potions[p] -= 1
                 if p == 'strength':
@@ -2146,18 +2162,20 @@ class WizardsCastle(object):
                         player.setdefault('temp_buffs', {})
                         player['temp_buffs']['str'] = player['temp_buffs'].get('str',0) + 2
                         print('You feel stronger! (+2 STR this combat)')
-                    else:
-                        player['str'] += 1
+                    elif raise_stat(player, 'str', 1):
                         player['max_hp'] = player.get('max_hp', 0) + 1   # max HP is STR + 4
                         player['hp'] = player.get('hp', 0) + 1
                         print(f"You feel permanently stronger (+1 STR, max HP now {player['max_hp']}).")
+                    else:
+                        print(f'You are already as strong as a mortal can be (STR {STAT_MAX}).')
                 elif p == 'intelligence':
                     if in_combat:
                         player.setdefault('temp_buffs', {})
                         player['temp_buffs']['int'] = player['temp_buffs'].get('int',0) + 2
                         print('Your mind sharpens! (+2 INT this combat)')
+                    elif not raise_stat(player, 'int', 1):
+                        print(f'You are already as wise as a mortal can be (INT {STAT_MAX}).')
                     else:
-                        player['int'] += 1
                         print('You feel permanently smarter (+1 INT).')
                         try:
                             self.adjust_mana_for_int(player)
@@ -2168,9 +2186,10 @@ class WizardsCastle(object):
                         player.setdefault('temp_buffs', {})
                         player['temp_buffs']['dex'] = player['temp_buffs'].get('dex',0) + 2
                         print('You move more quickly! (+2 DEX this combat)')
-                    else:
-                        player['dex'] += 1
+                    elif raise_stat(player, 'dex', 1):
                         print('You feel permanently quicker (+1 DEX).')
+                    else:
+                        print(f'You are already as quick as a mortal can be (DEX {STAT_MAX}).')
                 return True
             else:
                 print('No such potion available.')
@@ -2335,8 +2354,11 @@ class WizardsCastle(object):
             if existing:
                 player[stat] -= existing
             # Apply temporary modifier and set duration (10 movement rounds)
+            if delta > 0:
+                delta = raise_stat(player, stat, delta)
+            else:
+                player[stat] = player.get(stat, 0) + delta
             player.setdefault('temp_mods', {})[stat] = delta
-            player[stat] = player.get(stat, 0) + delta
             player.setdefault('timed_effects', {})[stat] = 10
             # If intelligence changed, adjust mana pool (temporary)
             if stat == 'int':
@@ -2395,7 +2417,7 @@ class WizardsCastle(object):
         elif kind == 'dex':
             if player.get('dex', 0) < 18:
                 player['dex'] = 18
-            print('Your dexterity is now 18 for the rest of your quest.')
+            print(f"Your dexterity is now {player['dex']} for the rest of your quest.")
         elif kind == 'str':
             old_str = player.get('str', 10)
             if old_str < 18:
@@ -2404,7 +2426,7 @@ class WizardsCastle(object):
             hp_diff = new_max - player.get('max_hp', new_max)
             player['max_hp'] = new_max
             player['hp'] = min(player.get('hp', new_max) + max(0, hp_diff), new_max)
-            print('Your strength is now 18 for the rest of your quest.')
+            print(f"Your strength is now {player['str']} for the rest of your quest.")
         room.misc = ''
 
     def reveal_map(self, castlemap, reveal=True):

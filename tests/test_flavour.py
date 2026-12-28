@@ -171,6 +171,17 @@ class InventoryTest(GameTest):
         self.assertIn('Potions: STRENGTH x1, DEXTERITY x2', out)
         self.assertIn('Food: TACO', out)
 
+    def test_status_shows_the_runestaff_and_orb_once_held(self):
+        p = self.player()
+        out = self.quiet(self.g.displaystatus, p)
+        self.assertNotIn('Runestaff', out)
+        self.assertNotIn('Orb of Zot', out)
+        p['RuneStaff'] = True
+        p['OrbOfZot'] = True
+        out = self.quiet(self.g.displaystatus, p)
+        self.assertIn('Runestaff: OBTAINED', out)
+        self.assertIn('Orb of Zot: OBTAINED', out)
+
     def test_strength_potion_raises_strength_and_max_hp(self):
         p = self.player(str=12, hp=10, max_hp=16)
         p['potions'] = {'strength': 1}
@@ -178,6 +189,32 @@ class InventoryTest(GameTest):
         self.quiet(self.g.use_consumable, p)
         self.assertEqual((p['str'], p['max_hp'], p['hp'], p['potions']['strength']), (13, 17, 11, 0))
         self.assertIn('STRENGTH = 13', self.quiet(self.g.displaystatus, p))
+
+
+class StatCapTest(GameTest):
+    def test_potions_stop_at_25(self):
+        p = self.player(str=25, dex=24, hp=29, max_hp=29)
+        p['potions'] = {'strength': 1, 'dexterity': 2}
+        self.feed(['POTION', 'strength'])
+        out = self.quiet(self.g.use_consumable, p)
+        self.assertEqual((p['str'], p['max_hp'], p['potions']['strength']), (25, 29, 0))
+        self.assertIn('already as strong', out)
+        for _ in range(2):
+            self.feed(['POTION', 'd'])
+            self.quiet(self.g.use_consumable, p)
+        self.assertEqual(p['dex'], 25)
+
+    def test_pool_at_the_cap_changes_nothing_and_undoes_nothing(self):
+        p = self.player(int=25)
+        room = w.Room(misc='POOL', pool=('int', 1))
+        self.quiet(self.g.drink_from_pool, p, room)
+        self.assertEqual(p['int'], 25)
+        for _ in range(10):
+            self.quiet(self.g.decrement_timed_effects, p)
+        self.assertEqual(p['int'], 25)
+
+    def test_bonuses_keep_climbing_to_the_cap(self):
+        self.assertEqual([w.ability_mod(s) for s in (18, 20, 25)], [4, 5, 7])
 
 
 class EndScreenTest(GameTest):
