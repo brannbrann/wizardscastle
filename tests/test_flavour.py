@@ -2,6 +2,7 @@
 import random
 import types
 import unittest
+from unittest import mock
 
 from helpers import GameTest, w
 
@@ -215,6 +216,26 @@ class StatCapTest(GameTest):
 
     def test_bonuses_keep_climbing_to_the_cap(self):
         self.assertEqual([w.ability_mod(s) for s in (18, 20, 25)], [4, 5, 7])
+
+
+class ChestTrapTest(GameTest):
+    def test_gas_springs_the_trap_once_and_the_loot_waits(self):
+        castlemap = self.blank_map()
+        room = castlemap[5][4][2]
+        room.misc, room.gold, room.treasure = 'CHEST', 833, 'SILMARIL'
+        p = self.player(hp=17, max_hp=17)
+        pos = [5, 4, 2]
+        with mock.patch.object(random, 'random', lambda: 0.2):   # the gas trap
+            self.feed(['OPEN'])
+            self.assertIn('GAS!', self.quiet(self.g.handle_chest, castlemap, pos, p, room))
+        self.assertEqual((p['hp'], room.misc, room.treasure), (1, 'CHEST', 'SILMARIL'))
+        with mock.patch.object(random, 'random', lambda: 0.0):   # would explode, if it could
+            self.feed(['OPEN'])
+            out = self.quiet(self.g.handle_chest, castlemap, [5, 4, 2], p, room)
+        self.assertIn('already gone off', out)
+        self.assertNotIn('KABOOM', out)
+        self.assertIn('SILMARIL', p['Treasures'])
+        self.assertEqual(room.misc, '')
 
 
 class EndScreenTest(GameTest):

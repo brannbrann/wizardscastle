@@ -105,6 +105,13 @@ class HitAndInitiativeTest(GameTest):
         dagger = self.player_hit_rate('GOBLIN', str=9, dex=18, weapon='DAGGER', weapondamage=2)
         self.assertGreater(dagger, sword + 0.12)
 
+    def test_dagger_damage_still_comes_from_strength(self):
+        out, _, _ = self.fight('DRAGON', ['F'] * 40, str=10, dex=25, weapon='DAGGER', weapondamage=3,
+                               hp=999, max_hp=999)
+        hits = [int(n) for n in re.findall(r'You hit the DRAGON for (\d+) damage', out)]
+        self.assertTrue(hits)
+        self.assertLessEqual(max(hits), 6)   # 1d3, doubled on a critical; no DEX bonus
+
     def first_strike_rate(self, monster, fights=400, **p):
         return sum('strikes first' in self.fight(monster, [], dex=12, **p)[0] for _ in range(fights)) / fights
 
@@ -142,7 +149,13 @@ class MonsterTraitTest(GameTest):
         self.assertIn('will not close', out)
 
     def test_gargoyle_stone_skin(self):
-        self.assertIn('stony hide', self.fight('GARGOYLE', ['F'] * 10, **self.big)[0])
+        out = self.fight('GARGOYLE', ['F'] * 10, weapon='SWORD', weapondamage=4, **self.big)[0]
+        self.assertIn('skitters off', out)
+
+    def test_a_mace_crushes_stone_skin(self):
+        out = self.fight('GARGOYLE', ['F'] * 10, weapon='MACE', weapondamage=3, **self.big)[0]
+        self.assertIn('mace cracks', out)
+        self.assertNotIn('skitters off', out)
 
     def test_balrog_burns_attackers(self):
         self.assertIn('Flames lick', self.fight('BALROG', ['F'] * 10, **self.big)[0])

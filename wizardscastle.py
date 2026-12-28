@@ -102,7 +102,7 @@ PROFICIENCY = 2
 
 # ---- Shops ----
 # Damage die for each weapon (attack rolls 1..this)
-WEAPON_DAMAGE = {'HANDS': 1, 'DAGGER': 2, 'MACE': 3, 'SWORD': 4}
+WEAPON_DAMAGE = {'HANDS': 1, 'DAGGER': 3, 'MACE': 3, 'SWORD': 4}
 # The outfitter at the castle gate, where you spend your starting 60 gold
 START_PRICES = {
     'ARMOR': {'LEATHER': 10, 'CHAINMAIL': 20, 'PLATE': 30},
@@ -199,6 +199,7 @@ class Room:
     potions: dict = field(default_factory=dict)
     locked: bool = False
     lock_level: int = 0
+    trap_sprung: bool = False  # a chest's trap goes off once; after that it opens safely
     stairup: tuple | None = None  # (level, x, y) or None
     stairdown: tuple | None = None  # (level, x, y) or None
     sinkhole: tuple | None = None  # (level, x, y) or None
@@ -980,6 +981,9 @@ class WizardsCastle(object):
         def trigger_trap():
             """Random chance for chest traps: explosion (10%) or gas (15%).
             Returns 'exploded', 'gassed', 'moved', or None if no trap."""
+            if room.trap_sprung:
+                print('The trap has already gone off. The chest opens safely.')
+                return None
             r = random.random()
             # Explosion: destroy contents, random 1d10 damage mitigated
             if r < 0.10:
@@ -1001,6 +1005,7 @@ class WizardsCastle(object):
             # Gas: reduce you to 1 HP and stagger to a random adjacent room
             if r < 0.25:
                 print('GAS! YOU STAGGER FROM THE ROOM!')
+                room.trap_sprung = True   # the chest survives, and opens safely when you come back
                 player['hp'] = 1
                 adj = [c for d in ('N', 'S', 'E', 'W')
                        if (c := self.get_adjacent_coords(*playerpos, d))]
@@ -2032,8 +2037,10 @@ class WizardsCastle(object):
                         print('Your weapon is stuck; you fight with your fists!')
                         attack_base = 1
                         weapon = 'HANDS'
-                    # Attack and damage use STR, or DEX for a dagger if that's better (a "finesse" weapon)
-                    atk_mod = ability_mod(player.get('str', 10) + buff('str'))
+                    # Damage always comes from STR. A dagger is light and quick, so it can use
+                    # DEX to hit instead, if that's better: accurate, but no harder-hitting.
+                    dmg_mod = ability_mod(player.get('str', 10) + buff('str'))
+                    atk_mod = dmg_mod
                     if weapon == 'DAGGER':
                         atk_mod = max(atk_mod, ability_mod(player_dex()))
                     # Roll to hit: d20 + proficiency + modifier must reach the monster's armor class.
@@ -2046,13 +2053,16 @@ class WizardsCastle(object):
                                              f'The {monster_name} twists away from your blow!',
                                              f'Your blow glances off the {monster_name}.']))
                     else:
-                        player_attack = random.randint(1, attack_base) + max(0, atk_mod)
+                        player_attack = random.randint(1, attack_base) + max(0, dmg_mod)
                         if roll == 20:
                             player_attack += random.randint(1, attack_base)
                             print('A CRITICAL HIT!')
                         if 'stone skin' in traits:
-                            player_attack = max(0, player_attack - 2)
-                            print(f'Your blow skitters off the {monster_name}\'s stony hide.')
+                            if weapon == 'MACE':
+                                print(f'Your mace cracks the {monster_name}\'s stony hide!')
+                            else:
+                                player_attack = max(0, player_attack - 2)
+                                print(f'Your blow skitters off the {monster_name}\'s stony hide.')
                         m_hp -= player_attack
                         print(f'You hit the {monster_name} for {player_attack} damage (monster hp {max(0,m_hp)}).')
                         if 'fire aura' in traits:
