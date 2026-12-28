@@ -12,27 +12,53 @@
 *****************************************************
 '''
 from __future__ import annotations
+import os
 import random
 import sys
 import functools
 from dataclasses import dataclass, field
 
-# Optional color support for nicer map display. If colorama isn't installed
-# we fall back to no-op color codes so the script still runs.
-try:
-    import colorama
-    from colorama import Fore, Style
-    colorama.init(autoreset=True)
-    C_RED = Fore.RED
-    C_GREEN = Fore.GREEN
-    C_BLUE = Fore.BLUE
-    C_YELLOW = Fore.YELLOW
-    C_CYAN = Fore.CYAN
-    C_MAGENTA = Fore.MAGENTA
-    C_WHITE = Fore.WHITE
-    C_RESET = Style.RESET_ALL
-except Exception:
-    C_RED = C_GREEN = C_BLUE = C_YELLOW = C_CYAN = C_MAGENTA = C_WHITE = C_RESET = ''
+# ---- Color ----
+# Plain ANSI escape codes, no library needed. They stay empty (no color) unless
+# enable_color() switches them on when the game starts in a real terminal, so tests,
+# bots and piped output see plain text.
+C_RED = C_GREEN = C_BLUE = C_YELLOW = C_CYAN = C_MAGENTA = C_WHITE = C_DIM = C_BOLD = C_RESET = ''
+ANSI_CODES = dict(C_RED='\033[31m', C_GREEN='\033[32m', C_YELLOW='\033[33m', C_BLUE='\033[34m',
+                  C_MAGENTA='\033[35m', C_CYAN='\033[36m', C_WHITE='\033[37m',
+                  C_DIM='\033[2m', C_BOLD='\033[1m', C_RESET='\033[0m')
+
+
+def enable_color():
+    """Turn on color if the output is a terminal and nobody asked for plain text
+    (the NO_COLOR environment variable, or --no-color). Returns True if color is on."""
+    if os.environ.get('NO_COLOR') or '--no-color' in sys.argv or not sys.stdout.isatty():
+        return False
+    if os.name == 'nt':
+        # Windows 10+ understands ANSI codes once "virtual terminal processing" is switched on
+        try:
+            import ctypes
+            kernel32 = ctypes.windll.kernel32
+            handle = kernel32.GetStdHandle(-11)          # standard output
+            mode = ctypes.c_uint32()
+            if not kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
+                return False
+            kernel32.SetConsoleMode(handle, mode.value | 0x0004)
+        except Exception:
+            return False
+    globals().update(ANSI_CODES)
+    return True
+
+
+def a_or_an(word, upper=True):
+    """'AN ORC', 'A KOBOLD': the word with its article (lower-case article if upper is False)."""
+    art = 'an' if word[:1].upper() in 'AEIOU' else 'a'
+    return f'{art.upper() if upper else art} {word}'
+
+
+def paint(text, *styles):
+    """Wrap text in color codes (a no-op while color is off)."""
+    codes = ''.join(styles)
+    return f'{codes}{text}{C_RESET}' if codes else text
 
 
 # Game tuning constants
@@ -491,7 +517,7 @@ class WizardsCastle(object):
         L, room, *_ = place()
         room.RuneStaff = True
         room.monster = self.pick_runestaff_guardian(L)
-        self.dprint(f'Runestaff on floor {L}, guarded by a {room.monster}')
+        self.dprint(f'Runestaff on floor {L}, guarded by {a_or_an(room.monster, upper=False)}')
 
         # Hoards: each guardian sits on a chest of gold and a treasure, as deep as its tier demands
         treasures = list(TREASURES)
@@ -947,7 +973,7 @@ class WizardsCastle(object):
             mons = [(L, X, Y, r.monster) for L, X, Y, r in self.iter_rooms(castlemap) if r.monster]
             if mons:
                 L, X, Y, mon = random.choice(mons)
-                print(f'YOU SEE A{"N" if mon[0] in "AEIOU" else ""} {mon} GAZING BACK AT YOU!')
+                print(f'YOU SEE {a_or_an(mon)} GAZING BACK AT YOU!')
                 reveal_and_show((L, X, Y))
             else:
                 print('The orb shows only emptiness.')
@@ -1649,8 +1675,7 @@ class WizardsCastle(object):
             msg = 'STEPPED ON A FROG!'
         elif q == 5:
             name = random.choice(list(monsters) or ['KOBOLD'])   # vendors fry too, as in 1980
-            art = 'AN' if name[0] in 'AEIOU' else 'A'
-            msg = f'SMELL {art} {name} FRYING!'
+            msg = f'SMELL {a_or_an(name)} FRYING!'
         elif q == 6:
             msg = "FEEL LIKE YOU'RE BEING WATCHED!"
         else:
@@ -1813,7 +1838,7 @@ class WizardsCastle(object):
                 potion_stock[p] -= 1
                 player['potions'][p] = player['potions'].get(p, 0) + 1
                 player['gold'] -= price
-                print(f'BOUGHT A {p.upper()} POTION FOR {price} GP.')
+                print(f'BOUGHT {a_or_an(p.upper())} POTION FOR {price} GP.')
 
     def armor_absorb(self, player, raw, source='blow'):
         """Let the player's armor soak up a hit. Returns the damage that gets through.
@@ -1825,7 +1850,7 @@ class WizardsCastle(object):
         absorbed = min(raw, protection)
         player['armorhealth'] = player.get('armorhealth', 0) - absorbed
         if player['armorhealth'] <= 0:
-            print(f'YOUR {armor} IS DESTROYED BY THE {source.upper()}!')
+            print(paint(f'YOUR {armor} IS DESTROYED BY THE {source.upper()}!', C_BOLD, C_RED))
             player['armor'] = 'NO ARMOR'
             player['armortype'] = 'NO ARMOR'
             player['armorhealth'] = 0
@@ -1839,7 +1864,7 @@ class WizardsCastle(object):
         mt = MONSTERS.get(monster_name, DEFAULT_MONSTER)
         traits = mt.traits
         m_hp = mt.hp
-        print(f"YOU'RE FACING A {monster_name}!")
+        print(paint(f"YOU'RE FACING {a_or_an(monster_name)}!", C_BOLD))
         if mt.intro:
             print(mt.intro)
 
@@ -1855,7 +1880,7 @@ class WizardsCastle(object):
         def note(text):
             """Show the dice behind what just happened, if the player asked to see them."""
             if self.show_dice:
-                print(f'   >> {text}')
+                print(paint(f'   >> {text}', C_DIM))
 
         def monster_saves(score, dc, what):
             """The monster's saving throw: d20 + ability modifier, against your spell's DC."""
@@ -1874,7 +1899,7 @@ class WizardsCastle(object):
             return player.get('dex', 10) + buff('dex')
 
         def player_died():
-            print('YOU HAVE DIED!')
+            print(paint('YOU HAVE DIED!', C_BOLD, C_RED))
             return False
 
         def monster_turn(opening=False):
@@ -1886,7 +1911,7 @@ class WizardsCastle(object):
                 else:
                     healed = min(3, mt.hp - m_hp)
                     m_hp += healed
-                    print(f"The {monster_name}'s wounds knit closed before your eyes! (+{healed} HP)")
+                    print(paint(f"The {monster_name}'s wounds knit closed before your eyes! (+{healed} HP)", C_YELLOW))
             burned = False
 
             if entangled > 0:
@@ -1905,7 +1930,7 @@ class WizardsCastle(object):
                 healed = min(mt.hp - m_hp, sum(rolls))
                 note(f'potion: {dice_text(2, 6, rolls)} = {sum(rolls)}, healing {healed}')
                 m_hp += healed
-                print(f'The {monster_name} steps back, gulps down a potion from his stock, and grins. (+{healed} HP)')
+                print(paint(f'The {monster_name} steps back, gulps down a potion from his stock, and grins. (+{healed} HP)', C_YELLOW))
                 return
 
             # Rearing back to breathe takes a moment, so never on the opening strike
@@ -1913,7 +1938,7 @@ class WizardsCastle(object):
                 dice, dc = mt.breath
                 rolls = roll_dice(dice, 6)
                 dmg = sum(rolls)
-                print(f'The {monster_name} rears back and BREATHES FIRE!')
+                print(paint(f'The {monster_name} rears back and BREATHES FIRE!', C_BOLD, C_RED))
                 note(f'breath: {dice_text(dice, 6, rolls)} = {dmg}')
                 # Dexterity saving throw for half damage; armor doesn't help against flame
                 roll, text = d20_with_text()
@@ -1925,7 +1950,7 @@ class WizardsCastle(object):
                     dmg //= 2
                     print('You throw yourself aside and only some of the flames catch you.')
                 player['hp'] -= dmg
-                print(f'You are burned for {dmg} damage (you have {max(0,player["hp"])} hp left).')
+                print(paint(f'You are burned for {dmg} damage (you have {max(0,player["hp"])} hp left).', C_RED))
                 return
 
             defense = 10 + ability_mod(player_dex())
@@ -1948,12 +1973,12 @@ class WizardsCastle(object):
                     extra = random.randint(1, mt.dmg)
                     raw += extra
                     parts.append(f'crit 1d{mt.dmg} [{extra}]')
-                    print('A CRITICAL HIT!')
+                    print(paint('A CRITICAL HIT!', C_BOLD, C_RED))
                 if opening and n == 0 and 'charge' in traits:
                     extra = random.randint(1, 6)
                     raw += extra
                     parts.append(f'charge 1d6 [{extra}]')
-                    print(f'The {monster_name} lowers its head and CHARGES!')
+                    print(paint(f'The {monster_name} lowers its head and CHARGES!', C_BOLD, C_RED))
                 armor = player.get('armor', 'NO ARMOR')
                 dmg = self.armor_absorb(player, raw)
                 note(f"damage: {' + '.join(parts)} = {raw}"
@@ -1962,7 +1987,7 @@ class WizardsCastle(object):
                 if dmg == 0:
                     print(f'The {monster_name} hits you, but your {armor} takes the whole blow!')
                 else:
-                    print(f'The {monster_name} hits you for {dmg} damage (you have {max(0,player["hp"])} hp left).')
+                    print(paint(f'The {monster_name} hits you for {dmg} damage (you have {max(0,player["hp"])} hp left).', C_RED))
                 if player['hp'] <= 0:
                     return
 
@@ -1988,7 +2013,11 @@ class WizardsCastle(object):
                 print('You act first!')
 
             while True:
-                print(f'HP {player["hp"]}/{player.get("max_hp",0)}  MANA {player["mana"]}/{player.get("max_mana",0)}  ENEMY HP {m_hp}')
+                hp, max_hp = player['hp'], player.get('max_hp', 0)
+                mana, max_mana = player['mana'], player.get('max_mana', 0)
+                hp_color = C_GREEN if hp > max_hp / 2 else C_YELLOW if hp > max_hp / 4 else C_RED
+                print(paint(f'HP {hp}/{max_hp}', C_BOLD, hp_color) + '  '
+                      + paint(f'MANA {mana}/{max_mana}', C_CYAN) + f'  ENEMY HP {m_hp}')
 
                 # ---- Player's turn ----
                 try:
@@ -2006,7 +2035,7 @@ class WizardsCastle(object):
                     note(f'run: {text} {player_dex() - 10:+d} (DEX - 10) = {roll} vs {need}: '
                          f"{'ESCAPED' if roll >= need else 'caught'}")
                     if roll >= need:
-                        print('You escape successfully!')
+                        print(paint('You escape successfully!', C_GREEN))
                         return True
                     print('You fail to escape!' if 'pursuer' not in traits
                           else f'You run, but the {monster_name} cuts you off!')
@@ -2039,7 +2068,7 @@ class WizardsCastle(object):
                         else:
                             entangled = 3
                             web_dc = spell_dc
-                            print(f'The {monster_name} is caught fast in the web!')
+                            print(paint(f'The {monster_name} is caught fast in the web!', C_GREEN))
                     elif sc == 'F':
                         player['mana'] -= cost
                         # 2d6, plus 1d6 per point of intelligence over 15
@@ -2062,7 +2091,7 @@ class WizardsCastle(object):
                             note(f"fire resistant, halved{' again' if dodged else ''}: {dmg}")
                         m_hp -= dmg
                         burned = True
-                        print(f'The Fireball burns the {monster_name} for {dmg} damage! (monster hp {max(0,m_hp)})')
+                        print(paint(f'The Fireball burns the {monster_name} for {dmg} damage! (monster hp {max(0,m_hp)})', C_GREEN))
                         # A chance of the blast reaching you, smaller the more skilled you are.
                         # Only the base 2d6 can blow back: the extra dice are your skill, aimed
                         # at the monster. A DEX save against a fixed DC halves it.
@@ -2070,7 +2099,7 @@ class WizardsCastle(object):
                         backlash = random.random() < chance
                         note(f'backlash chance {chance:.0%}: {"it BACKFIRES" if backlash else "safe"}')
                         if backlash:
-                            print('The fireball blooms wider than you meant it to!')
+                            print(paint('The fireball blooms wider than you meant it to!', C_BOLD, C_RED))
                             pdmg = max(1, base // 2)
                             roll, text = d20_with_text()
                             mod = ability_mod(player_dex())
@@ -2082,7 +2111,7 @@ class WizardsCastle(object):
                                 print('You dive aside and the backlash only singes you.')
                             if pdmg:
                                 player['hp'] -= pdmg
-                                print(f'The Fireball backlashes and hits you for {pdmg} damage!')
+                                print(paint(f'The Fireball backlashes and hits you for {pdmg} damage!', C_RED))
                     elif sc == 'D':
                         player['mana'] -= cost
                         # backfire chance: 20% at INT 15, worse below, better above
@@ -2094,7 +2123,7 @@ class WizardsCastle(object):
                         misfire = random.random() < chance
                         note(f'misfire chance {chance:.0%}: {"it MISFIRES" if misfire else "safe"}')
                         if misfire:
-                            print('THE DEATHSPELL MISFIRES AND CONSUMES YOU!')
+                            print(paint('THE DEATHSPELL MISFIRES AND CONSUMES YOU!', C_BOLD, C_RED))
                             player['hp'] = 0
                         elif monster_saves(mt.constitution, spell_dc, 'CON'):
                             # A tough enough creature clings to life, but the spell still tears at it
@@ -2102,10 +2131,10 @@ class WizardsCastle(object):
                             dmg = sum(rolls)
                             note(f'damage: {dice_text(3, 6, rolls)} = {dmg}')
                             m_hp -= dmg
-                            print(f'You utter the Deathspell... the {monster_name} shudders but endures! '
-                                  f'({dmg} damage, monster hp {max(0,m_hp)})')
+                            print(paint(f'You utter the Deathspell... the {monster_name} shudders but endures! '
+                                        f'({dmg} damage, monster hp {max(0,m_hp)})', C_GREEN))
                         else:
-                            print('You utter the Deathspell... the enemy collapses!')
+                            print(paint('You utter the Deathspell... the enemy collapses!', C_BOLD, C_GREEN))
                             m_hp = 0
                             slain_outright = True
 
@@ -2145,7 +2174,7 @@ class WizardsCastle(object):
                             extra = random.randint(1, attack_base)
                             player_attack += extra
                             parts.append(f'crit 1d{attack_base} [{extra}]')
-                            print('A CRITICAL HIT!')
+                            print(paint('A CRITICAL HIT!', C_BOLD, C_YELLOW))
                         if 'stone skin' in traits:
                             if weapon == 'MACE':
                                 print(f'Your mace cracks the {monster_name}\'s stony hide!')
@@ -2155,12 +2184,12 @@ class WizardsCastle(object):
                                 print(f'Your blow skitters off the {monster_name}\'s stony hide.')
                         note(f"damage: {' '.join(parts)} = {player_attack}")
                         m_hp -= player_attack
-                        print(f'You hit the {monster_name} for {player_attack} damage (monster hp {max(0,m_hp)}).')
+                        print(paint(f'You hit the {monster_name} for {player_attack} damage (monster hp {max(0,m_hp)}).', C_GREEN))
                         if 'fire aura' in traits:
                             burn = random.randint(1, 4)
                             note(f'fire aura: 1d4 [{burn}]')
                             player['hp'] -= burn
-                            print(f'Flames lick up your arm as you strike! You take {burn} damage.')
+                            print(paint(f'Flames lick up your arm as you strike! You take {burn} damage.', C_RED))
 
                 # Your own spell (or a burning foe) can kill you, even in the act of winning
                 if player['hp'] <= 0:
@@ -2169,14 +2198,14 @@ class WizardsCastle(object):
                 if m_hp <= 0 and 'relentless' in traits and not relentless_used and not slain_outright:
                     relentless_used = True
                     m_hp = 1
-                    print(f'The {monster_name} staggers... but refuses to fall!')
+                    print(paint(f'The {monster_name} staggers... but refuses to fall!', C_YELLOW))
 
                 if m_hp <= 0:
-                    print(f'You defeated the {monster_name}!')
+                    print(paint(f'You defeated the {monster_name}!', C_BOLD, C_GREEN))
                     # The monster's own loot. Whatever else is in the room (gold, treasure,
                     # a chest, the Runestaff) is collected by enter_room() afterwards.
                     player['gold'] += mt.gold
-                    print(f'You gain {mt.gold} gold.')
+                    print(paint(f'You gain {mt.gold} gold.', C_YELLOW))
                     if room:
                         room.monster = ''
                     return True
@@ -2568,6 +2597,7 @@ if __name__ == "__main__":
             # Use provided seed if given, otherwise default to 0 for --test-display
             if seed is not None:
                 random.seed(seed)
+                enable_color()
                 print(f'Seeding RNG with {seed} for deterministic test')
             else:
                 random.seed(0)
@@ -2607,6 +2637,7 @@ if __name__ == "__main__":
         if seed is None:
             seed = random.SystemRandom().randrange(1, 1_000_000)
         random.seed(seed)
+        enable_color()
         print(f'(GAME SEED: {seed})')
         game = WizardsCastle(debug=debug)
         game.seed = seed

@@ -475,7 +475,7 @@ def death_cause(text):
         i = text.rfind(marker)
         if i > where:
             best, where = cause, i
-    for m in re.finditer(r"YOU'RE FACING A (\w+)", text):
+    for m in re.finditer(r"YOU'RE FACING AN? (\w+)", text):
         if m.start() > where:
             best, where = m.group(1), m.start()
     return best

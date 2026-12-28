@@ -25,6 +25,9 @@ python .\wizardscastle.py --seed 182345
 python .\wizardscastle.py --seed 182345 --dice
 ```
 
+  The map and fights are in color when the game runs in a terminal (no extra packages needed).
+  For plain text, add `--no-color` or set the `NO_COLOR` environment variable.
+
 - Run a smoke test that initializes and prints one level + the player's room (deterministic):
 
 ```powershell
@@ -41,17 +44,6 @@ python .\wizardscastle.py --test-display --seed 42
 
 ```powershell
 python .\wizardscastle.py --test-display --seed 42 --debug
-```
-
-Optional dependency for colored output
-------------------------------------
-
-The map display uses `colorama` for colored glyphs if it is available. It's optional — the game will work without it, but colored output looks nicer.
-
-Install it with:
-
-```powershell
-pip install colorama
 ```
 
 Notes / Flags

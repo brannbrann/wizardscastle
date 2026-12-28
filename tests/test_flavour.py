@@ -238,6 +238,29 @@ class ChestTrapTest(GameTest):
         self.assertEqual(room.misc, '')
 
 
+class ColorTest(GameTest):
+    def test_plain_text_unless_color_is_switched_on(self):
+        self.assertEqual(w.paint('HIT', w.C_RED), 'HIT')
+        self.assertFalse(w.enable_color())   # tests write to a buffer, not a terminal
+        self.assertEqual(w.C_RESET, '')
+
+    def test_no_color_is_respected(self):
+        with mock.patch.dict(w.os.environ, {'NO_COLOR': '1'}), \
+             mock.patch.object(w.sys.stdout, 'isatty', lambda: True, create=True):
+            self.assertFalse(w.enable_color())
+
+    def test_paint_wraps_in_ansi_codes_when_on(self):
+        with mock.patch.multiple(w, **w.ANSI_CODES):
+            self.assertEqual(w.paint('HIT', w.C_BOLD, w.C_RED), '\033[1m\033[31mHIT\033[0m')
+
+
+class ArticleTest(GameTest):
+    def test_an_before_a_vowel(self):
+        self.assertEqual([w.a_or_an(m) for m in ('ORC', 'OGRE', 'KOBOLD', 'INTELLIGENCE')],
+                         ['AN ORC', 'AN OGRE', 'A KOBOLD', 'AN INTELLIGENCE'])
+        self.assertIn("YOU'RE FACING AN ORC!", self.fight('ORC', ['R'] * 5, hp=99, max_hp=99)[0])
+
+
 class EndScreenTest(GameTest):
     def test_spoils_list_each_thing_once_and_show_the_seed(self):
         p = self.player(haslamp=True, food=['PIE'], flares=3)

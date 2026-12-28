@@ -31,7 +31,7 @@ class MainLoopTest(GameTest):
         r.monster, r.misc, r.gold, r.treasure = 'ORC', 'CHEST', 500, 'SILMARIL'
         self.feed(['F'] * 30 + ['LEAVE'])
         out = self.move('E', m, pos, p)
-        self.assertLess(out.index('FACING A ORC'), out.index('CHEST HERE'))
+        self.assertLess(out.index('FACING AN ORC'), out.index('CHEST HERE'))
         self.assertEqual((r.misc, r.gold), ('CHEST', 500))  # left the chest alone: no double gold
         self.assertNotIn('SILMARIL', p['Treasures'])
 
