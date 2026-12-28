@@ -54,14 +54,28 @@ TELEPORT_DEATH_CHANCE = 0.05
 # ---- Dice ----
 ADVANTAGE, NORMAL, DISADVANTAGE = 1, 0, -1
 
-def roll_d20(mode=NORMAL):
-    """Roll a d20. With advantage roll two and keep the higher, with disadvantage the lower."""
+def d20_with_text(mode=NORMAL):
+    """Roll a d20 and describe it. With advantage roll two and keep the higher, with
+    disadvantage the lower. Always rolls twice, so showing the dice never changes the game."""
     a, b = random.randint(1, 20), random.randint(1, 20)
     if mode == ADVANTAGE:
-        return max(a, b)
+        return max(a, b), f'd20 [{a},{b}, best]'
     if mode == DISADVANTAGE:
-        return min(a, b)
-    return a
+        return min(a, b), f'd20 [{a},{b}, worst]'
+    return a, f'd20 [{a}]'
+
+
+def roll_d20(mode=NORMAL):
+    return d20_with_text(mode)[0]
+
+
+def roll_dice(n, sides):
+    """Roll n dice with the given number of sides; return the list of results."""
+    return [random.randint(1, sides) for _ in range(n)]
+
+
+def dice_text(n, sides, rolls):
+    return f"{n}d{sides} [{','.join(map(str, rolls))}]"
 
 FIREBALL_BACKLASH_DC = 12
 
@@ -557,6 +571,7 @@ class WizardsCastle(object):
     def __init__(self, max_speed=False, test_mode=False, debug=False):
         self.second_coefficient = 1.0
         self.seed = None   # set by the command line, so the end screen can show it
+        self.show_dice = False   # --dice, or the DICE command: show the rolls behind each fight
         self.test_mode = test_mode
         self.debug = debug
         if max_speed:
@@ -577,7 +592,7 @@ class WizardsCastle(object):
             return command
 
     # Commands accepted at the main prompt
-    MAIN_CMDS = ['N','S','E','W','U','D','DR','I','M','F','L','O','G','T','R','Q','H','RV','RH']
+    MAIN_CMDS = ['N','S','E','W','U','D','DR','I','M','F','L','O','G','T','R','Q','H','RV','RH','DICE']
     MOVE_CMDS = ('N','S','E','W','U','D')
     # Entrance is at level 0, row 0, col 4 in 0-based indexing
     ENTRANCE = (0, 0, 4)
@@ -668,6 +683,10 @@ class WizardsCastle(object):
                 self.open_book(player, room, test_arg=test_arg)
             else:
                 print("** THE ONLY THING YOU OPENED WAS YOUR BIG MOUTH!")
+        elif command == 'DICE':
+            self.show_dice = not self.show_dice
+            print('DICE ROLLS WILL BE SHOWN IN FIGHTS.' if self.show_dice
+                  else 'DICE ROLLS ARE HIDDEN AGAIN.')
         elif command == 'RV':
             self.reveal_map(castlemap, True)
             print('All rooms revealed.')
@@ -1833,10 +1852,20 @@ class WizardsCastle(object):
         swigged = False         # potion swig used
         web_dc = 0              # save DC of the web currently holding it
 
-        def monster_saves(score, dc):
+        def note(text):
+            """Show the dice behind what just happened, if the player asked to see them."""
+            if self.show_dice:
+                print(f'   >> {text}')
+
+        def monster_saves(score, dc, what):
             """The monster's saving throw: d20 + ability modifier, against your spell's DC."""
             mode = ADVANTAGE if 'magic resistant' in traits else NORMAL
-            return roll_d20(mode) + ability_mod(score) >= dc
+            roll, text = d20_with_text(mode)
+            mod = ability_mod(score)
+            saved = roll + mod >= dc
+            note(f"{monster_name}'s {what} save: {text} {mod:+d} = {roll + mod} vs DC {dc}"
+                 f"{' (magic resistant)' if mode == ADVANTAGE else ''}: {'SAVED' if saved else 'failed'}")
+            return saved
 
         def buff(stat):
             return max(0, min(player['temp_buffs'].get(stat, 0), STAT_MAX - player.get(stat, 10)))
@@ -1862,7 +1891,7 @@ class WizardsCastle(object):
 
             if entangled > 0:
                 # Each turn it tries to tear free: STR save against the DC the web was cast at
-                if monster_saves(mt.strength, web_dc):
+                if monster_saves(mt.strength, web_dc, 'STR'):
                     print(f'The {monster_name} tears free of the web!')
                     entangled = 0
                 else:
@@ -1872,7 +1901,9 @@ class WizardsCastle(object):
 
             if 'potion swig' in traits and not swigged and m_hp <= mt.hp // 2:
                 swigged = True
-                healed = min(mt.hp - m_hp, random.randint(1, 6) + random.randint(1, 6))
+                rolls = roll_dice(2, 6)
+                healed = min(mt.hp - m_hp, sum(rolls))
+                note(f'potion: {dice_text(2, 6, rolls)} = {sum(rolls)}, healing {healed}')
                 m_hp += healed
                 print(f'The {monster_name} steps back, gulps down a potion from his stock, and grins. (+{healed} HP)')
                 return
@@ -1880,10 +1911,17 @@ class WizardsCastle(object):
             # Rearing back to breathe takes a moment, so never on the opening strike
             if mt.breath and not opening and random.random() < 1/3:
                 dice, dc = mt.breath
-                dmg = sum(random.randint(1, 6) for _ in range(dice))
+                rolls = roll_dice(dice, 6)
+                dmg = sum(rolls)
                 print(f'The {monster_name} rears back and BREATHES FIRE!')
+                note(f'breath: {dice_text(dice, 6, rolls)} = {dmg}')
                 # Dexterity saving throw for half damage; armor doesn't help against flame
-                if roll_d20() + ability_mod(player_dex()) >= dc:
+                roll, text = d20_with_text()
+                mod = ability_mod(player_dex())
+                saved = roll + mod >= dc
+                note(f"your DEX save: {text} {mod:+d} = {roll + mod} vs DC {dc}: "
+                     f"{'SAVED, half damage' if saved else 'failed'}")
+                if saved:
                     dmg //= 2
                     print('You throw yourself aside and only some of the flames catch you.')
                 player['hp'] -= dmg
@@ -1893,21 +1931,33 @@ class WizardsCastle(object):
             defense = 10 + ability_mod(player_dex())
             for n in range(mt.attacks):
                 # A blind player can't see blows coming: the monster attacks with advantage
-                roll = roll_d20(ADVANTAGE if player.get('blind') else NORMAL)
-                if roll == 1 or (roll != 20 and roll + mt.to_hit < defense):
+                roll, text = d20_with_text(ADVANTAGE if player.get('blind') else NORMAL)
+                missed = roll == 1 or (roll != 20 and roll + mt.to_hit < defense)
+                verdict = ('natural 1, MISS' if roll == 1 else 'natural 20, CRITICAL' if roll == 20
+                           else 'miss' if missed else 'HIT')
+                note(f'{monster_name} attacks: {text} {mt.to_hit:+d} = {roll + mt.to_hit} vs your AC {defense}: {verdict}')
+                if missed:
                     print(random.choice([f'The {monster_name} misses!',
                                          f'You dodge the {monster_name}\'s attack!',
                                          f'The {monster_name}\'s blow glances off harmlessly.']))
                     continue
-                raw = random.randint(1, mt.dmg) + random.randint(0, 2)
+                hit_die, bonus = random.randint(1, mt.dmg), random.randint(0, 2)
+                raw = hit_die + bonus
+                parts = [f'1d{mt.dmg} [{hit_die}]', f'0-2 [{bonus}]']
                 if roll == 20:
-                    raw += random.randint(1, mt.dmg)
+                    extra = random.randint(1, mt.dmg)
+                    raw += extra
+                    parts.append(f'crit 1d{mt.dmg} [{extra}]')
                     print('A CRITICAL HIT!')
                 if opening and n == 0 and 'charge' in traits:
-                    raw += random.randint(1, 6)
+                    extra = random.randint(1, 6)
+                    raw += extra
+                    parts.append(f'charge 1d6 [{extra}]')
                     print(f'The {monster_name} lowers its head and CHARGES!')
                 armor = player.get('armor', 'NO ARMOR')
                 dmg = self.armor_absorb(player, raw)
+                note(f"damage: {' + '.join(parts)} = {raw}"
+                     + (f', your {armor} absorbs {raw - dmg}' if raw != dmg else ''))
                 player['hp'] -= dmg
                 if dmg == 0:
                     print(f'The {monster_name} hits you, but your {armor} takes the whole blow!')
@@ -1920,11 +1970,15 @@ class WizardsCastle(object):
             # ---- Initiative: d20 + DEX modifier each; ties go to the higher DEX, then to you ----
             # Blind or lethargic, you're slow to react
             sluggish = player.get('blind') or self.curse_active(player, 'LETHARGY')
-            p_init = roll_d20(DISADVANTAGE if sluggish else NORMAL) + ability_mod(player_dex())
+            p_roll, p_text = d20_with_text(DISADVANTAGE if sluggish else NORMAL)
+            p_init = p_roll + ability_mod(player_dex())
             m_mode = ADVANTAGE if 'quick' in traits else DISADVANTAGE if 'slow' in traits else NORMAL
-            m_init = roll_d20(m_mode) + ability_mod(mt.dex)
+            m_roll, m_text = d20_with_text(m_mode)
+            m_init = m_roll + ability_mod(mt.dex)
             monster_first = m_init > p_init or (m_init == p_init and mt.dex > player_dex())
             print(f'INITIATIVE: YOU {p_init}, THE {monster_name} {m_init}.')
+            note(f'you: {p_text} {ability_mod(player_dex()):+d} DEX = {p_init};  '
+                 f'{monster_name}: {m_text} {ability_mod(mt.dex):+d} DEX = {m_init}')
             if monster_first:
                 print(f'The {monster_name} strikes first!')
                 monster_turn(opening=True)
@@ -1946,8 +2000,12 @@ class WizardsCastle(object):
                 slain_outright = False
                 if choice == 'R':
                     # Beat 10 + the monster's DEX modifier; pursuers make it harder
-                    roll = roll_d20(DISADVANTAGE if 'pursuer' in traits else NORMAL) + (player_dex() - 10)
-                    if roll >= 10 + ability_mod(mt.dex):
+                    r, text = d20_with_text(DISADVANTAGE if 'pursuer' in traits else NORMAL)
+                    roll = r + (player_dex() - 10)
+                    need = 10 + ability_mod(mt.dex)
+                    note(f'run: {text} {player_dex() - 10:+d} (DEX - 10) = {roll} vs {need}: '
+                         f"{'ESCAPED' if roll >= need else 'caught'}")
+                    if roll >= need:
                         print('You escape successfully!')
                         return True
                     print('You fail to escape!' if 'pursuer' not in traits
@@ -1976,7 +2034,7 @@ class WizardsCastle(object):
                     elif sc == 'W':
                         player['mana'] -= cost
                         print('You cast Web! Sticky strands fill the room.')
-                        if monster_saves(mt.dex, spell_dc):
+                        if monster_saves(mt.dex, spell_dc, 'DEX'):
                             print(f'The {monster_name} leaps clear of the web!')
                         else:
                             entangled = 3
@@ -1985,25 +2043,41 @@ class WizardsCastle(object):
                     elif sc == 'F':
                         player['mana'] -= cost
                         # 2d6, plus 1d6 per point of intelligence over 15
-                        base = random.randint(1, 6) + random.randint(1, 6)
-                        dmg = base + sum(random.randint(1, 6) for _ in range(max(0, eff_int - 15)))
+                        base_rolls = roll_dice(2, 6)
+                        base = sum(base_rolls)
+                        extra = roll_dice(max(0, eff_int - 15), 6)
+                        dmg = base + sum(extra)
                         print('You hurl a Fireball!')
-                        if monster_saves(mt.dex, spell_dc):
+                        note(f'Fireball: {dice_text(2, 6, base_rolls)}'
+                             + (f' + {dice_text(len(extra), 6, extra)} for INT over 15' if extra else '')
+                             + f' = {dmg}')
+                        dodged = monster_saves(mt.dex, spell_dc, 'DEX')
+                        if dodged:
                             dmg //= 2
                             print(f'The {monster_name} twists aside from the worst of the blast.')
+                            note(f'halved: {dmg}')
                         if 'fire resistant' in traits:
                             dmg //= 2
                             print(f'The {monster_name} shrugs off much of the flame.')
+                            note(f"fire resistant, halved{' again' if dodged else ''}: {dmg}")
                         m_hp -= dmg
                         burned = True
                         print(f'The Fireball burns the {monster_name} for {dmg} damage! (monster hp {max(0,m_hp)})')
                         # A chance of the blast reaching you, smaller the more skilled you are.
                         # Only the base 2d6 can blow back: the extra dice are your skill, aimed
                         # at the monster. A DEX save against a fixed DC halves it.
-                        if random.random() < fireball_backlash_chance(eff_int):
+                        chance = fireball_backlash_chance(eff_int)
+                        backlash = random.random() < chance
+                        note(f'backlash chance {chance:.0%}: {"it BACKFIRES" if backlash else "safe"}')
+                        if backlash:
                             print('The fireball blooms wider than you meant it to!')
                             pdmg = max(1, base // 2)
-                            if roll_d20() + ability_mod(player_dex()) >= FIREBALL_BACKLASH_DC:
+                            roll, text = d20_with_text()
+                            mod = ability_mod(player_dex())
+                            dodged = roll + mod >= FIREBALL_BACKLASH_DC
+                            note(f'backlash {pdmg} (half the 2d6); your DEX dodge: {text} {mod:+d} = {roll + mod} '
+                                 f"vs DC {FIREBALL_BACKLASH_DC}: {'DODGED, halved' if dodged else 'failed'}")
+                            if dodged:
                                 pdmg //= 2
                                 print('You dive aside and the backlash only singes you.')
                             if pdmg:
@@ -2016,12 +2090,17 @@ class WizardsCastle(object):
                             chance = 0.20 - 0.05 * (eff_int - 15)
                         else:
                             chance = 0.20 + 0.10 * (15 - eff_int)
-                        if random.random() < max(0.0, min(1.0, chance)):
+                        chance = max(0.0, min(1.0, chance))
+                        misfire = random.random() < chance
+                        note(f'misfire chance {chance:.0%}: {"it MISFIRES" if misfire else "safe"}')
+                        if misfire:
                             print('THE DEATHSPELL MISFIRES AND CONSUMES YOU!')
                             player['hp'] = 0
-                        elif monster_saves(mt.constitution, spell_dc):
+                        elif monster_saves(mt.constitution, spell_dc, 'CON'):
                             # A tough enough creature clings to life, but the spell still tears at it
-                            dmg = sum(random.randint(1, 6) for _ in range(3))
+                            rolls = roll_dice(3, 6)
+                            dmg = sum(rolls)
+                            note(f'damage: {dice_text(3, 6, rolls)} = {dmg}')
                             m_hp -= dmg
                             print(f'You utter the Deathspell... the {monster_name} shudders but endures! '
                                   f'({dmg} damage, monster hp {max(0,m_hp)})')
@@ -2047,26 +2126,39 @@ class WizardsCastle(object):
                     # Blind, you attack with disadvantage. A natural 20 always hits (double dice), a 1 always misses.
                     if player.get('blind', False):
                         print('You swing blindly!')
-                    roll = roll_d20(DISADVANTAGE if player.get('blind') else NORMAL)
-                    if roll == 1 or (roll != 20 and roll + PROFICIENCY + atk_mod < mt.ac):
+                    roll, text = d20_with_text(DISADVANTAGE if player.get('blind') else NORMAL)
+                    missed = roll == 1 or (roll != 20 and roll + PROFICIENCY + atk_mod < mt.ac)
+                    verdict = ('natural 1, MISS' if roll == 1 else 'natural 20, CRITICAL' if roll == 20
+                               else 'miss' if missed else 'HIT')
+                    note(f'your attack: {text} +{PROFICIENCY} skill {atk_mod:+d} '
+                         f"{'DEX' if atk_mod != dmg_mod else 'STR'} = {roll + PROFICIENCY + atk_mod} "
+                         f'vs AC {mt.ac}: {verdict}')
+                    if missed:
                         print(random.choice([f'You miss the {monster_name}!',
                                              f'The {monster_name} twists away from your blow!',
                                              f'Your blow glances off the {monster_name}.']))
                     else:
-                        player_attack = random.randint(1, attack_base) + max(0, dmg_mod)
+                        hit_die = random.randint(1, attack_base)
+                        player_attack = hit_die + max(0, dmg_mod)
+                        parts = [f'1d{attack_base} [{hit_die}]', f'{max(0, dmg_mod):+d} STR']
                         if roll == 20:
-                            player_attack += random.randint(1, attack_base)
+                            extra = random.randint(1, attack_base)
+                            player_attack += extra
+                            parts.append(f'crit 1d{attack_base} [{extra}]')
                             print('A CRITICAL HIT!')
                         if 'stone skin' in traits:
                             if weapon == 'MACE':
                                 print(f'Your mace cracks the {monster_name}\'s stony hide!')
                             else:
                                 player_attack = max(0, player_attack - 2)
+                                parts.append('-2 stone skin')
                                 print(f'Your blow skitters off the {monster_name}\'s stony hide.')
+                        note(f"damage: {' '.join(parts)} = {player_attack}")
                         m_hp -= player_attack
                         print(f'You hit the {monster_name} for {player_attack} damage (monster hp {max(0,m_hp)}).')
                         if 'fire aura' in traits:
                             burn = random.randint(1, 4)
+                            note(f'fire aura: 1d4 [{burn}]')
                             player['hp'] -= burn
                             print(f'Flames lick up your arm as you strike! You take {burn} damage.')
 
@@ -2106,6 +2198,7 @@ class WizardsCastle(object):
             H/ELP     N/ORTH    S/OUTH    E/AST     W/EST     U/P
             D/OWN     DR/INK    M/AP      F/LARE    L/AMP     O/PEN
             G/AZE     T/ELEPORT R/EST     Q/UIT
+            DICE      (SHOW OR HIDE THE DICE ROLLS IN FIGHTS)
             
             THE CONTENTS OF ROOMS ARE AS FOLLOWS :
 
@@ -2517,4 +2610,7 @@ if __name__ == "__main__":
         print(f'(GAME SEED: {seed})')
         game = WizardsCastle(debug=debug)
         game.seed = seed
+        game.show_dice = '--dice' in sys.argv
+        if game.show_dice:
+            print('(DICE ROLLS WILL BE SHOWN IN FIGHTS. TYPE DICE TO HIDE THEM.)')
         game.play()

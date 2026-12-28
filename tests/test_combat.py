@@ -213,5 +213,36 @@ class SavingThrowTest(GameTest):
         self.assertGreater(avg('OGRE'), avg('GOBLIN'))
 
 
+
+class DiceDisplayTest(GameTest):
+    answers = ['S', 'F', 'F', 'S', 'F', 'R', 'F', 'F', 'F', 'F']
+    stats = dict(str=13, int=19, dex=22, hp=60, max_hp=60, mana=19, weapon='DAGGER', weapondamage=3)
+
+    def balrog(self, show):
+        random.seed(11)
+        self.g.show_dice = show
+        return self.fight('BALROG', self.answers, **self.stats)[0]
+
+    def test_dice_are_hidden_unless_asked_for(self):
+        self.assertNotIn('>>', self.balrog(False))
+        shown = self.balrog(True)
+        for what in ('d20 [', 'vs your AC', 'Fireball: 2d6', "BALROG's DEX save", 'run: d20'):
+            self.assertIn(what, shown)
+
+    def test_showing_the_dice_never_changes_the_fight(self):
+        hidden = self.balrog(False)
+        shown = '\n'.join(l for l in self.balrog(True).splitlines() if not l.startswith('   >>'))
+        self.assertEqual(hidden.strip(), shown.strip())
+
+    def test_dice_command_toggles(self):
+        castlemap = self.blank_map()
+        self.g.show_dice = False
+        out = self.quiet(self.g.handle_command, 'DICE', castlemap, [0, 0, 4], self.player(), [])
+        self.assertTrue(self.g.show_dice)
+        self.assertIn('WILL BE SHOWN', out)
+        self.quiet(self.g.handle_command, 'DICE', castlemap, [0, 0, 4], self.player(), [])
+        self.assertFalse(self.g.show_dice)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -17,6 +17,14 @@ python .\wizardscastle.py
 python .\wizardscastle.py --seed 182345
 ```
 
+  To see the dice behind every fight (attack rolls against armor class, damage dice, saving throws,
+  initiative), add `--dice`, or type `DICE` at the command prompt to switch it on and off mid-game.
+  Showing the dice never changes the game: the same seed and moves play out the same either way.
+
+```powershell
+python .\wizardscastle.py --seed 182345 --dice
+```
+
 - Run a smoke test that initializes and prints one level + the player's room (deterministic):
 
 ```powershell
